@@ -1,8 +1,11 @@
 // Runs one of the published studies and writes its raw results as JSON. See tools/export_web_data.py for the figures.
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -14,6 +17,15 @@ using namespace humanoid;
 namespace {
 constexpr double kPushSeconds = 0.1;
 const char* const kLegJoints[] = {"hip_ie", "hip_aa", "hip_fe", "knee_fe", "ankle_ie", "ankle_pd"};
+
+// Set while a study runs with the learned policy instead of the model-based controller.
+const Policy* walker = nullptr;
+
+Scenario blank() {
+  Scenario scenario;
+  scenario.policy = walker;
+  return scenario;
+}
 
 template <typename Job>
 void inParallel(int count, const Job& job) {
@@ -49,7 +61,7 @@ std::string speeds(const mjModel* model) {
   const double commands[] = {-0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2};
   std::vector<std::string> rows(std::size(commands));
   inParallel(rows.size(), [&](int i) {
-    Scenario s;
+    Scenario s = blank();
     s.duration = 15;
     s.command.forward = commands[i];
     std::ostringstream row;
@@ -64,7 +76,7 @@ std::string pushes(const mjModel* model) {
   constexpr int kDirections = 16, kMoments = 6;
   std::vector<std::string> rows(kDirections * kMoments);
   inParallel(rows.size(), [&](int i) {
-    Scenario s;
+    Scenario s = blank();
     const double angle = i % kDirections * 2 * M_PI / kDirections;
     const double start = 4 + i / kDirections * 0.19;
     s.command.forward = 0.4;
@@ -92,7 +104,7 @@ std::string faults(const mjModel* model) {
     const int seed = i % kSeeds, respond = i / kSeeds % 2;
     const double strength = strengths[i / (2 * kSeeds) % std::size(strengths)];
     const std::string joint = std::string(seed % 2 ? "r_" : "l_") + kLegJoints[i / (2 * kSeeds * std::size(strengths))];
-    Scenario s;
+    Scenario s = blank();
     s.duration = 14;
     s.command.forward = 0.6;
     s.plant.seed = 10 + seed;
@@ -113,7 +125,7 @@ std::string randomized(const mjModel* model) {
   inParallel(kRuns, [&](int i) {
     std::mt19937 random(1000 + i);
     const auto between = [&](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
-    Scenario s;
+    Scenario s = blank();
     s.duration = 20;
     s.command = {between(0, 0.7), between(-0.1, 0.1), between(-0.2, 0.2)};
     s.plant.payload = between(0, 10);
@@ -156,9 +168,110 @@ std::string kneeTrace(const mjModel* model) {
          "},\n\"columns\": [\"time\", \"strength\", \"missing_torque\", \"commanded_torque\", \"speed\"],\n\"rows\": " +
          join(rows) + "}\n";
 }
+
+struct Course {
+  std::string label;  // JSON fields that name this case
+  Terrain terrain;
+  double box = 0;
+  double impulse = 0;  // Ns, given once at a random moment in a random direction
+  bool weigh = true;
+};
+
+// Walks every course from several starting distances and with several sensor seeds.
+std::string runCourses(const mjModel* model, const std::vector<std::function<Course(double start)>>& courses, int runs) {
+  constexpr double kSpeed = 0.5, kFirstStart = 1.2, kStartShift = 0.04, kPastEnd = 0.8;
+  std::vector<std::string> rows(courses.size() * runs);
+  inParallel(rows.size(), [&](int i) {
+    const int run = i % runs;
+    const Course course = courses[i / runs](kFirstStart + kStartShift * (run % 12));
+    Scenario s;
+    s.command.forward = kSpeed;
+    s.plant.seed = 1 + run;
+    s.plant.terrain = course.terrain;
+    s.holds_box = course.box > 0;
+    s.weighs_box = course.weigh;
+    if (s.holds_box) s.walk_from = 1.5;
+    const double end = course.terrain.level() ? 5 : course.terrain.end();
+    s.duration = s.walk_from + 2 + (end + kPastEnd) / kSpeed;
+    if (course.impulse > 0) {
+      std::mt19937 random(500 + run);
+      const auto between = [&](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
+      const double angle = between(0, 2 * M_PI), start = between(3.5, s.duration - 3);
+      s.pushes = {{start, kPushSeconds, course.impulse / kPushSeconds * Vector3d(std::cos(angle), std::sin(angle), 0)}};
+    }
+    char error[500];
+    mjModel* world = loadWorld("model/apollo.xml", course.terrain, {course.box}, error, sizeof error);
+    if (!world) std::fprintf(stderr, "%s\n", error), std::exit(1);
+    s.world = world;
+    const Outcome o = runScenario(model, s);
+    std::ostringstream row;
+    row << "{" << course.label << ", \"finished\": " << (!o.fell && o.furthest > end ? "true" : "false") << ", \"riser_hits\": "
+        << o.stumbles << ", \"weighed\": " << o.weighed << ", \"peak_torque_share\": " << o.peak_torque_share << ", "
+        << describe(model, o) << "}";
+    rows[i] = row.str();
+    mj_deleteModel(world);
+  });
+  return join(rows);
+}
+
+template <typename... Fields>
+std::string label(const Fields&... fields) {
+  std::ostringstream out;
+  (out << ... << fields);
+  return out.str();
+}
+
+constexpr double kTread = 0.29, kStandardRise = 0.17, kLanding = 1.2;  // m, a common indoor staircase
+constexpr int kStairCount = 5, kRuns = 24;
+
+Terrain staircase(double start, double rise) { return Terrain::stairs(start, rise, kTread, kStairCount, kLanding); }
+
+// Up five stairs, across a landing and down again, with empty hands and with a 10 kg box.
+std::string stairs(const mjModel* model) {
+  std::vector<std::function<Course(double)>> courses;
+  for (const double box : {0.0, 10.0})
+    for (const double rise : {0.05, 0.08, 0.11, 0.14, 0.17, 0.20, 0.23, 0.26})
+      courses.push_back([=](double start) { return Course{label("\"rise\": ", rise, ", \"box\": ", box), staircase(start, rise), box}; });
+  return runCourses(model, courses, kRuns);
+}
+
+std::string slopes(const mjModel* model) {
+  std::vector<std::function<Course(double)>> courses;
+  for (const double degrees : {5.0, 10.0, 15.0, 20.0, 25.0, 30.0})
+    courses.push_back([=](double start) {
+      return Course{label("\"degrees\": ", degrees), Terrain::ramp(start, std::tan(degrees * M_PI / 180), 2.5, kLanding)};
+    });
+  return runCourses(model, courses, kRuns);
+}
+
+// Heavier and heavier boxes on the flat and on stairs, weighed first or not.
+std::string boxes(const mjModel* model) {
+  std::vector<std::function<Course(double)>> courses;
+  for (const bool on_stairs : {false, true})
+    for (const bool weigh : {true, false})
+      for (const double box : {5.0, 10.0, 15.0, 20.0, 25.0, 30.0})
+        courses.push_back([=](double start) {
+          return Course{label("\"stairs\": ", on_stairs ? "true" : "false", ", \"weigh\": ", weigh ? "true" : "false", ", \"box\": ", box),
+                        on_stairs ? staircase(start, kStandardRise) : Terrain(), box, 0, weigh};
+        });
+  return runCourses(model, courses, kRuns);
+}
+
+// One shove at a random moment on the staircase and on the flat.
+std::string stairPushes(const mjModel* model) {
+  std::vector<std::function<Course(double)>> courses;
+  for (const bool on_stairs : {false, true})
+    for (const double impulse : {5.0, 10.0, 15.0, 20.0, 25.0, 30.0})
+      courses.push_back([=](double start) {
+        return Course{label("\"stairs\": ", on_stairs ? "true" : "false", ", \"impulse\": ", impulse),
+                      on_stairs ? staircase(start, kStandardRise) : Terrain(), 0, impulse};
+      });
+  return runCourses(model, courses, 2 * kRuns);
+}
+
 // How long each part of the control tick takes, on one core with nothing else running.
 std::string timing(const mjModel* model) {
-  Scenario s;
+  Scenario s = blank();
   s.duration = 20;
   s.command.forward = 0.6;
   std::vector<RobotState> states;
@@ -166,6 +279,7 @@ std::string timing(const mjModel* model) {
   const Outcome o = runScenario(model, s, [&](const Snapshot& now) {
     if (tick++ % 10 == 0) states.push_back(now.estimate);
   });
+  if (walker) return "{\"controller\": " + std::to_string(o.controller_time) + "}\n";
   RobotModel robot(model);
   const auto begin = std::chrono::steady_clock::now();
   for (const RobotState& state : states) robot.update(state.q, state.v);
@@ -181,19 +295,25 @@ std::string timing(const mjModel* model) {
 
 int main(int argc, char** argv) {
   const std::pair<const char*, std::string (*)(const mjModel*)> studies[] = {
-      {"speeds", speeds}, {"pushes", pushes}, {"faults", faults}, {"randomized", randomized}, {"knee_trace", kneeTrace}, {"timing", timing}};
+      {"speeds", speeds}, {"pushes", pushes}, {"faults", faults}, {"randomized", randomized}, {"knee_trace", kneeTrace}, {"timing", timing},
+      {"stairs", stairs}, {"slopes", slopes}, {"boxes", boxes}, {"stair_pushes", stairPushes}};
   char error[500];
   mjModel* model = mj_loadXML("model/apollo.xml", nullptr, error, sizeof error);
   if (!model) return std::fprintf(stderr, "%s\n", error), 1;
   bool ran = false;
-  for (const auto& [name, study] : studies) {
-    if (argc > 1 && std::string(argv[1]) != name) continue;
-    std::printf("%s\n", name);
+  const auto run = [&](const std::string& name, std::string (*study)(const mjModel*)) {
+    if (argc > 1 && argv[1] != name) return;
+    std::printf("%s\n", name.c_str());
     std::fflush(stdout);
-    std::ofstream(std::string("results/") + name + ".json") << study(model);
+    std::ofstream("results/" + name + ".json") << study(model);
     ran = true;
-  }
-  if (!ran) std::fprintf(stderr, "studies: speeds pushes faults randomized knee_trace timing\n");
+  };
+  for (const auto& [name, study] : studies) run(name, study);
+  // The same shoves, faults and random walks again, with the learned policy.
+  const Policy policy = Policy::load("policy/walk.bin");
+  walker = &policy;
+  for (const auto& [name, study] : {studies[0], studies[1], studies[2], studies[3], studies[5]}) run(std::string("learned_") + name, study);
+  if (!ran) std::fprintf(stderr, "studies: speeds pushes faults randomized knee_trace timing stairs slopes boxes stair_pushes, and the first four and timing with learned_ in front\n");
   mj_deleteModel(model);
   return ran ? 0 : 1;
 }

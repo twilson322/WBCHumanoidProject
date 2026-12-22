@@ -40,6 +40,9 @@ class RobotModel {
   int nv() const { return model_->nv; }
   int nu() const { return model_->nu; }
   double mass() const { return mass_; }
+  // Adds a load shared by the two hands to the robot's own model of itself.
+  void carry(double mass);
+  double carriedMass() const { return carried_; }
   const mjModel* mj() const { return model_.get(); }
   const mjData* data() const { return data_.get(); }
 
@@ -65,7 +68,10 @@ class RobotModel {
   struct DataDeleter { void operator()(mjData* d) const { mj_deleteData(d); } };
   std::unique_ptr<mjModel, ModelDeleter> model_;
   std::unique_ptr<mjData, DataDeleter> data_;
-  double mass_ = 0;
+  double mass_ = 0, carried_ = 0;
+  std::array<double, 2> hand_mass_;
+  std::array<Vector3d, 2> hand_center_, load_center_;
+  std::array<int, 2> hand_body_;
   RowMatrix mass_matrix_, pelvis_jacobian_, jacp_, jacr_;
   VectorXd bias_, torque_limit_, lower_, upper_;
   Vector3d com_, com_velocity_;

@@ -1,8 +1,10 @@
 #pragma once
 #include <functional>
+#include <random>
 #include <string>
 
 #include "humanoid/fault_monitor.hpp"
+#include "humanoid/learned_walker.hpp"
 #include "humanoid/plant.hpp"
 
 namespace humanoid {
@@ -16,11 +18,17 @@ struct Scenario {
   double walk_from = 0.5, walk_until = 1e9;
   std::vector<Push> pushes;
   std::vector<MotorFault> motor_faults;
-  PlantOptions plant;
+  PlantOptions plant;  // its terrain is also the map the controller plans on
+  const mjModel* world = nullptr;  // what the plant simulates, when it holds more than the robot alone
+  bool holds_box = false;
+  bool weighs_box = true;       // false leaves the robot unaware of what it carries
+  double map_error = 0.01;      // m, standard deviation of each fix on where the stairs are
+
   GaitParameters gait;
   WholeBodyWeights weights;
   bool use_estimator = true;    // false hands the controller the simulator's exact state
   bool respond_to_faults = true;
+  const Policy* policy = nullptr;  // walks with this learned policy instead of the model-based controller
 };
 
 struct Outcome {
@@ -36,6 +44,9 @@ struct Outcome {
   int steps = 0, failed_solves = 0;
   double peak_torque_share = 0;         // of any motor's limit
   std::vector<ActuatorFault> faults;
+  double weighed = 0;                   // kg, the robot's own reading of its load
+  double furthest = 0;                  // m along x
+  int stumbles = 0;                     // times a swinging sole hit the front of a stair
 };
 
 struct Snapshot {
@@ -47,6 +58,30 @@ struct Snapshot {
 };
 
 constexpr double kControlPeriod = 0.001;
+
+// Stands in for a camera: ten times a second it reads where the map sits in the robot's drifting position estimate,
+// with a random error, and smooths those readings.
+class MapTracker {
+ public:
+  MapTracker(double error, unsigned seed) : error_(error), random_(seed + 77) {}
+  const Vector3d& update(double dt, const Vector3d& drift);
+
+ private:
+  double error_, since_fix_ = 0;
+  std::mt19937 random_;
+  Vector3d offset_ = Vector3d::Zero();
+};
+
+// Weighs what the robot holds from the load on its feet while it stands, and keeps that reading once it walks.
+class LoadScale {
+ public:
+  // True whenever there is a new reading to hand to the controller.
+  bool update(double dt, bool standing, const RobotModel& robot, const RobotState& state);
+  double reading() const { return reading_; }
+
+ private:
+  double reading_ = 0, since_report_ = 0;
+};
 
 // Slows down once a motor is known to be weak, since a slower gait asks less of every joint.
 double supervisedSpeedScale(const std::vector<ActuatorFault>& faults);

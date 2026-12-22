@@ -3,6 +3,7 @@
 #include <random>
 
 #include "humanoid/state_estimator.hpp"
+#include "humanoid/terrain.hpp"
 
 namespace humanoid {
 
@@ -12,6 +13,7 @@ struct PlantOptions {
   double floor_friction = 0.8;
   double sensor_noise = 1;        // scales every noise and bias below
   unsigned seed = 1;
+  Terrain terrain;                // must match the strips compiled into the model
 };
 
 // The simulated robot: MuJoCo physics at 2 kHz with motor lag, joint friction, torque limits and weakened motors.
@@ -29,6 +31,7 @@ class Plant {
   double time() const { return data_->time; }
   double timestep() const { return model_->opt.timestep; }
   bool fallen() const;
+  bool hitsRiser() const;  // a sole pressed against the front of a stair
   const mjModel* model() const { return model_.get(); }
   mjData* data() { return data_.get(); }
   const VectorXd& appliedTorque() const { return torque_; }

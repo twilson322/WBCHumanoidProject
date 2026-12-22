@@ -136,6 +136,90 @@ void sameSeedSameWalk(const mjModel* model) {
   const double first = runScenario(model, s).distance, second = runScenario(model, s).distance;
   check(first == second, "the same seed gives the same walk", first - second);
 }
+
+void footholdsKeepOffStairEdges() {
+  const Terrain stairs = Terrain::stairs(1, 0.17, 0.29, 5, 1.2);
+  constexpr double kReach = 0.11;
+  double worst = 0;
+  for (double x = 0; x < stairs.end() + 1; x += 0.013) {
+    const double spot = stairs.nearestFlatSpot(x, kReach);
+    worst = std::max({worst, std::abs(stairs.height(spot - kReach + 1e-6) - stairs.height(spot)),
+                      std::abs(stairs.height(spot + kReach - 1e-6) - stairs.height(spot))});
+  }
+  check(worst == 0, "every chosen foothold rests on one stair", worst);
+}
+
+// Rays cast onto the compiled world must land where the controller's map says the ground is.
+void mapMatchesTheWorld() {
+  char error[500];
+  Terrain course = Terrain::stairs(1, 0.17, 0.29, 5, 1.2);
+  course.then(Terrain::ramp(course.end() + 1, 0.2, 2, 1));
+  mjModel* world = loadWorld("model/apollo.xml", course, {}, error, sizeof error);
+  mjData* data = mj_makeData(world);
+  mj_forward(world, data);
+  double worst = 0;
+  for (double x = 0.813; x < course.end() + 0.5; x += 0.107) {
+    const double from[3] = {x, 0.9, 5}, down[3] = {0, 0, -1};
+    const mjtByte groups[mjNGROUP] = {1, 1, 0, 0, 0, 0};  // the floor and the strips, not the robot
+    int geom = -1;
+    const double distance = mj_ray(world, data, from, down, groups, 1, -1, &geom);
+    worst = std::max(worst, std::abs(5 - distance - course.height(x)));
+  }
+  check(worst < 1e-6, "the map of the ground matches the simulated ground", worst);
+  mj_deleteData(data);
+  mj_deleteModel(world);
+}
+
+void climbsWithAWeighedBox(const mjModel* model) {
+  char error[500];
+  Scenario s;
+  s.command.forward = 0.5;
+  s.walk_from = 1.5;
+  s.duration = 15;
+  s.holds_box = true;
+  s.plant.terrain = Terrain::stairs(1.2, 0.17, 0.29, 5, 1.2);
+  mjModel* world = loadWorld("model/apollo.xml", s.plant.terrain, {10}, error, sizeof error);
+  s.world = world;
+  const Outcome o = runScenario(model, s);
+  check(!o.fell && o.furthest > s.plant.terrain.end(), "carries a 10 kg box over a 17 cm staircase", o.furthest);
+  check(std::abs(o.weighed - 10) < 0.5, "weighs the box through its feet within half a kilogram", o.weighed);
+  mj_deleteModel(world);
+}
+
+void networkGradientMatchesFiniteDifferences() {
+  std::mt19937 random(2);
+  Network network({5, 8, 6, 3}, 1, random);
+  const MatrixXf input = MatrixXf::Random(5, 4), pull = MatrixXf::Random(3, 4);
+  Network::Trace trace;
+  network.evaluate(input, trace);
+  auto gradient = network.zeros();
+  network.backpropagate(trace, pull, gradient);
+  float worst = 0;
+  constexpr float h = 2e-3f;
+  for (size_t layer = 0; layer < gradient.size(); ++layer)
+    for (int i = 0; i < gradient[layer].weight.size(); i += 3) {
+      float& weight = network.layers()[layer].weight.data()[i];
+      const float saved = weight;
+      weight = saved + h;
+      const float up = network.evaluate(input).cwiseProduct(pull).sum();
+      weight = saved - h;
+      const float down = network.evaluate(input).cwiseProduct(pull).sum();
+      weight = saved;
+      worst = std::max(worst, std::abs((up - down) / (2 * h) - gradient[layer].weight.data()[i]));
+    }
+  check(worst < 5e-3f, "the network's gradient matches finite differences", worst);
+}
+
+void learnedPolicyWalksOnTheSamePlant(const mjModel* model) {
+  const Policy policy = Policy::load("policy/walk.bin");
+  Scenario s;
+  s.policy = &policy;
+  s.command.forward = 0.5;
+  s.duration = 12;
+  s.pushes = {{6, 0.1, {0, 150, 0}}};
+  const Outcome o = runScenario(model, s);
+  check(!o.fell && std::abs(o.mean_speed - 0.5) < 0.1, "the learned policy walks at 0.5 m/s through a shove", o.mean_speed);
+}
 }  // namespace
 
 int main() {
@@ -147,6 +231,11 @@ int main() {
   walksOnItsOwnSensors(model);
   findsAndSizesAWeakKnee(model);
   sameSeedSameWalk(model);
+  footholdsKeepOffStairEdges();
+  mapMatchesTheWorld();
+  climbsWithAWeighedBox(model);
+  networkGradientMatchesFiniteDifferences();
+  learnedPolicyWalksOnTheSamePlant(model);
   mj_deleteModel(model);
   std::printf(failures ? "%d failed\n" : "all passed\n", failures);
   return failures != 0;

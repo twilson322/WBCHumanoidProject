@@ -42,7 +42,23 @@ RobotModel::RobotModel(const mjModel* nominal) : model_(mj_copyModel(nullptr, no
     sole_geom_[side] = require(model_.get(), mjOBJ_GEOM, std::string("collision_") + prefix[side] + "_sole");
     foot_body_[side] = require(model_.get(), mjOBJ_BODY, std::string(prefix[side]) + "_foot_link");
     soles_[side].jacobian.resize(6, n);
+    hand_body_[side] = require(model_.get(), mjOBJ_BODY, std::string(prefix[side]) + "_wrist_pitch_link");
+    hand_mass_[side] = model_->body_mass[hand_body_[side]];
+    hand_center_[side] = MapVector3(model_->body_ipos + 3 * hand_body_[side]);
+    load_center_[side] = MapVector3(model_->geom_pos + 3 * require(model_.get(), mjOBJ_GEOM, std::string("collision_") + prefix[side] + "_hand_plate"));
   }
+}
+
+void RobotModel::carry(double mass) {
+  mass_ += mass - carried_;
+  carried_ = mass;
+  for (int side = 0; side < 2; ++side) {
+    const double total = hand_mass_[side] + mass / 2;
+    model_->body_mass[hand_body_[side]] = total;
+    Eigen::Map<Vector3d>(model_->body_ipos + 3 * hand_body_[side]) =
+        (hand_mass_[side] * hand_center_[side] + mass / 2 * load_center_[side]) / total;
+  }
+  mj_setConst(model_.get(), data_.get());
 }
 
 void RobotModel::update(const VectorXd& q, const VectorXd& v) {

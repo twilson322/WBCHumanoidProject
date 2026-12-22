@@ -2,6 +2,7 @@
 #include <vector>
 
 #include "humanoid/robot_model.hpp"
+#include "humanoid/terrain.hpp"
 
 namespace humanoid {
 
@@ -32,6 +33,10 @@ struct GaitParameters {
   double max_forward_step = 0.71;  // m
   double min_width = 0.153;        // m
   double max_width = 0.60;         // m
+  double sink_from = 0.2;          // swing phase at which the body starts to sink toward a lower step
+  double sink_share = 1.0;         // of the drop made before the foot lands
+  double edge_margin = 0.015;      // m kept between the sole and the edge of a stair
+  double uneven_single_support = 0.62;  // s on stairs, where the foot has farther to go
 };
 
 struct VelocityCommand {
@@ -52,6 +57,9 @@ struct PlannerOutput {
   double swing_overtime = 0;  // s spent past the planned touchdown, searching for the floor
   FootPose foothold;
   double heading = 0;
+  double ground = 0;          // m, height the body should ride above
+  double ground_velocity = 0, ground_acceleration = 0;
+  Matrix3d foothold_tilt = Matrix3d::Identity();
 };
 
 // Plans footsteps and the center of mass with the divergent component of motion (DCM), the part of the state that
@@ -65,6 +73,12 @@ class StepPlanner {
   void setCommand(const VelocityCommand& command) { command_ = command; }
   void setWalking(bool walking) { walk_requested_ = walking; }
   GaitParameters& gait() { return gait_; }
+  void setTerrain(const Terrain& terrain) { terrain_ = terrain; }
+  // Where the map of the ground sits in the robot's own drifting position estimate.
+  void setMapOffset(const Vector3d& offset) { map_offset_ = offset; }
+  const Terrain& terrain() const { return terrain_; }
+  double groundHeight(double x) const { return terrain_.height(x - map_offset_.x()) + map_offset_.z(); }
+  double highestGround(double a, double b) const { return terrain_.highestBetween(a - map_offset_.x(), b - map_offset_.x()) + map_offset_.z(); }
 
   // `sole_loaded` is the measured touchdown signal for each foot.
   PlannerOutput update(double dt, const Vector2d& com, const Vector2d& com_velocity, double com_height,
@@ -73,6 +87,7 @@ class StepPlanner {
   bool standing() const { return phase_ == Phase::kStand; }
   int stepsTaken() const { return steps_; }
   double pivotOffset() const { return pivot_; }
+  Side stanceSide() const { return stance_; }
 
  private:
   enum class Phase { kStand, kDoubleSupport, kSingleSupport };
@@ -82,10 +97,16 @@ class StepPlanner {
   Vector2d dcmReference(const FootPose& foothold, Vector2d* zmp_now) const;
   void chooseLanding(const FootPose& nominal, const Vector2d& dcm, const Vector2d& swing_foot);
   Vector2d clampToReach(const Vector2d& foothold) const;
+  FootPose settle(FootPose foothold) const;
+  void trackGround(double dt, const std::array<FootPose, 2>& soles);
   void learnPivot(const Vector2d& com_velocity);
   void beginStep(Side stance_side, const std::array<FootPose, 2>& soles, const Vector2d& dcm);
 
   GaitParameters gait_;
+  Terrain terrain_;
+  Vector3d map_offset_ = Vector3d::Zero();
+  double ground_ = 0, ground_velocity_ = 0, ground_acceleration_ = 0;
+  double single_support_ = 0.47;
   VelocityCommand command_;
   Phase phase_ = Phase::kStand;
   bool walk_requested_ = false;

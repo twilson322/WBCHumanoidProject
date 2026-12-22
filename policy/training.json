@@ -1,0 +1,7 @@
+{
+  "note": "How policy/walk.bin was trained: two runs of apps/train.cpp on two CPU cores, shared with other jobs. The second continued from the first with a stricter speed reward.",
+  "steps_million": 12.2,
+  "hours": 1.7,
+  "cores": 2,
+  "teacher": "gait cycles recorded from the model-based controller"
+}

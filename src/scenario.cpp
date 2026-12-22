@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <vector>
 
 namespace humanoid {
@@ -12,19 +13,52 @@ double supervisedSpeedScale(const std::vector<ActuatorFault>& faults) {
   return scale;
 }
 
+const Vector3d& MapTracker::update(double dt, const Vector3d& drift) {
+  constexpr double kFixPeriod = 0.1, kBlend = 0.3;
+  since_fix_ += dt;
+  if (since_fix_ >= kFixPeriod) {
+    since_fix_ = 0;
+    std::normal_distribution<double> normal(0, error_);
+    const Vector3d fix = drift + Vector3d(normal(random_), normal(random_), normal(random_));
+    offset_ += kBlend * (fix - offset_);
+  }
+  return offset_;
+}
+
+bool LoadScale::update(double dt, bool standing, const RobotModel& robot, const RobotState& state) {
+  constexpr double kResponse = 0.5, kReportPeriod = 0.02;  // s
+  if (!standing) return false;
+  const double seen = (state.foot_load[0] + state.foot_load[1]) / 9.81 - (robot.mass() - robot.carriedMass());
+  reading_ += dt / kResponse * (std::max(seen, 0.0) - reading_);
+  since_report_ += dt;
+  if (since_report_ < kReportPeriod) return false;
+  since_report_ = 0;
+  return true;
+}
+
 Outcome runScenario(const mjModel* model, const Scenario& scenario,
                     const std::function<void(const Snapshot&)>& observer) {
   constexpr double kRamp = 1.5;  // s to reach the commanded speed
   constexpr double kSettled = 3.5;
   using Clock = std::chrono::steady_clock;
 
-  Plant plant(model, scenario.plant);
+  Plant plant(scenario.world ? scenario.world : model, scenario.plant);
   WalkingController controller(model, scenario.gait);
   controller.qp().weights = scenario.weights;
   controller.qp().applyPostureWeights(controller.robot());
   StateEstimator estimator(model);
   FaultMonitor monitor(controller.robot());
-  plant.place(WalkingController::standingPose(controller.robot()));
+  controller.setTerrain(scenario.plant.terrain);
+  if (scenario.holds_box) {
+    controller.holdBox();
+    monitor.ignoreArms(controller.robot());
+  }
+  std::unique_ptr<LearnedWalker> learned;
+  if (scenario.policy) learned = std::make_unique<LearnedWalker>(controller.robot(), scenario.policy->reference);
+  if (learned)
+    plant.place(learned->startingPose());
+  else plant.place(scenario.holds_box ? WalkingController::carryingPose(controller.robot())
+                                 : WalkingController::standingPose(controller.robot()));
   estimator.initialize(plant.truth().q);
 
   Outcome outcome;
@@ -33,6 +67,9 @@ Outcome runScenario(const mjModel* model, const Scenario& scenario,
   double settled_at = -1, speed_scale = 1;
   double velocity_square = 0, tilt_square = 0;
   int ticks = 0;
+  MapTracker map(scenario.map_error, scenario.plant.seed);
+  LoadScale scale;
+  bool against_riser = false;
   std::vector<double> tick_times;
   const int substeps = static_cast<int>(std::lround(kControlPeriod / plant.timestep()));
 
@@ -51,6 +88,10 @@ Outcome runScenario(const mjModel* model, const Scenario& scenario,
     const auto begin = Clock::now();
     const RobotState& state = scenario.use_estimator ? estimator.update(kControlPeriod, reading) : truth;
     const auto estimated = Clock::now();
+    if (!scenario.plant.terrain.level() && scenario.use_estimator)
+      controller.setMapOffset(map.update(kControlPeriod, state.q.head<3>() - truth.q.head<3>()));
+    if (scenario.holds_box && scenario.weighs_box && scale.update(kControlPeriod, t < scenario.walk_from, controller.robot(), state))
+      controller.setCarriedMass(outcome.weighed = scale.reading());
     const double target_scale = scenario.respond_to_faults ? supervisedSpeedScale(monitor.faults()) : 1;
     speed_scale += std::clamp(target_scale - speed_scale, -kControlPeriod, kControlPeriod);
     const double ramp = speed_scale * std::clamp((t - scenario.walk_from) / kRamp, 0.0, 1.0);
@@ -58,9 +99,15 @@ Outcome runScenario(const mjModel* model, const Scenario& scenario,
     controller.setCommand({ramp * scenario.command.forward, ramp * scenario.command.sideways,
                            ramp * scenario.command.turn});
     const VectorXd previous_torque = torque;
-    torque = controller.update(kControlPeriod, state);
+    if (learned) {
+      learned->setCommand({ramp * scenario.command.forward, ramp * scenario.command.sideways, ramp * scenario.command.turn});
+      torque = learned->update(kControlPeriod, state, *scenario.policy);
+    } else {
+      torque = controller.update(kControlPeriod, state);
+    }
     const auto controlled = Clock::now();
-    monitor.update(kControlPeriod, t, controller.robot(), state.v, previous_torque, reading);
+    // A load being weighed looks like a fault in every joint under it.
+    if (!learned && (!scenario.holds_box || t >= scenario.walk_from)) monitor.update(kControlPeriod, t, controller.robot(), state.v, previous_torque, reading);
     if (scenario.respond_to_faults)
       for (const auto& fault : monitor.faults()) controller.setMotorStrength(fault.joint, fault.strength);
     const auto finished = Clock::now();
@@ -84,6 +131,10 @@ Outcome runScenario(const mjModel* model, const Scenario& scenario,
       settled_at = t;
       start = truth.q.head<3>();
     }
+    const bool riser = plant.hitsRiser();
+    outcome.stumbles += riser && !against_riser;
+    against_riser = riser;
+    outcome.furthest = std::max(outcome.furthest, truth.q[0]);
     if (observer) observer({t, plant, controller, state, monitor});
     for (int i = 0; i < substeps; ++i) plant.step(torque);
   }
@@ -100,7 +151,7 @@ Outcome runScenario(const mjModel* model, const Scenario& scenario,
     *total /= ticks;
   std::sort(tick_times.begin(), tick_times.end());
   outcome.slow_tick = tick_times[size_t(0.999 * (tick_times.size() - 1))];
-  outcome.steps = controller.planner().stepsTaken();
+  outcome.steps = learned ? learned->stepsTaken() : controller.planner().stepsTaken();
   outcome.failed_solves = controller.failedSolves();
   outcome.faults = monitor.faults();
   return outcome;

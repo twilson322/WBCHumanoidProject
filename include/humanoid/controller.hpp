@@ -21,9 +21,18 @@ class WalkingController {
   // Tells the controller that a motor delivers only this share of what it is asked for.
   void setMotorStrength(int joint, double strength) { strength_[joint] = strength; }
 
+  void setTerrain(const Terrain& terrain) { planner_.setTerrain(terrain); }
+  void setMapOffset(const Vector3d& offset) { planner_.setMapOffset(offset); }
+  // Holds the arms still in front of the body.
+  void holdBox();
+  // Tells the controller how heavy the box in its hands is.
+  void setCarriedMass(double mass) { robot_.carry(mass); }
+
   static VectorXd standingPose(const RobotModel& robot);
+  static VectorXd carryingPose(const RobotModel& robot);
   const RobotModel& robot() const { return robot_; }
   StepPlanner& planner() { return planner_; }
+  const StepPlanner& planner() const { return planner_; }
   const PlannerOutput& plan() const { return plan_; }
   const WholeBodySolution& solution() const { return *solution_; }
   WholeBodyQp& qp() { return qp_; }
@@ -40,7 +49,8 @@ class WalkingController {
   const WholeBodySolution* solution_ = nullptr;
   VectorXd standing_, torque_, torque_limit_, strength_, friction_, planned_velocity_, planned_position_;
   FootPose liftoff_;
-  bool started_ = false, was_swinging_ = false;
+  bool carrying_ = false;
+  bool started_ = false, was_swinging_ = false, was_updated_ = false;
   int failed_solves_ = 0;
   double heading_ = 0, dt_ = 0.001;
 };

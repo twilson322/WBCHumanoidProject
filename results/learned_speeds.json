@@ -1,0 +1,11 @@
+[
+  {"command": -0.4, "fell": false, "fell_at": 0, "speed": 0.257854, "distance": 3.43512, "steps": 39, "velocity_error": 0.0195884, "tilt_error": 0.0131592, "mean_tick_ms": 0.0196813, "worst_tick_ms": 12.0331, "failed_solves": 0, "faults": []},
+  {"command": -0.2, "fell": false, "fell_at": 0, "speed": 0.134253, "distance": 1.80635, "steps": 39, "velocity_error": 0.0104564, "tilt_error": 0.0120377, "mean_tick_ms": 0.0168935, "worst_tick_ms": 4.81752, "failed_solves": 0, "faults": []},
+  {"command": 0, "fell": false, "fell_at": 0, "speed": 0.031733, "distance": 0.448169, "steps": 39, "velocity_error": 0.00788575, "tilt_error": 0.0111945, "mean_tick_ms": 0.0172959, "worst_tick_ms": 8.04095, "failed_solves": 0, "faults": []},
+  {"command": 0.2, "fell": false, "fell_at": 0, "speed": 0.170222, "distance": 2.29486, "steps": 38, "velocity_error": 0.00856887, "tilt_error": 0.00640965, "mean_tick_ms": 0.0192976, "worst_tick_ms": 5.33184, "failed_solves": 0, "faults": []},
+  {"command": 0.4, "fell": false, "fell_at": 0, "speed": 0.399123, "distance": 5.35047, "steps": 36, "velocity_error": 0.00842905, "tilt_error": 0.00463691, "mean_tick_ms": 0.0187011, "worst_tick_ms": 5.28887, "failed_solves": 0, "faults": []},
+  {"command": 0.6, "fell": false, "fell_at": 0, "speed": 0.625459, "distance": 8.37156, "steps": 34, "velocity_error": 0.0117381, "tilt_error": 0.00600244, "mean_tick_ms": 0.0188034, "worst_tick_ms": 7.20292, "failed_solves": 0, "faults": []},
+  {"command": 0.8, "fell": false, "fell_at": 0, "speed": 0.811986, "distance": 10.8716, "steps": 32, "velocity_error": 0.0197684, "tilt_error": 0.00692803, "mean_tick_ms": 0.0180316, "worst_tick_ms": 8.33453, "failed_solves": 0, "faults": []},
+  {"command": 1, "fell": false, "fell_at": 0, "speed": 0.859271, "distance": 11.6201, "steps": 32, "velocity_error": 0.0170984, "tilt_error": 0.0053889, "mean_tick_ms": 0.0171449, "worst_tick_ms": 4.05181, "failed_solves": 0, "faults": []},
+  {"command": 1.2, "fell": false, "fell_at": 0, "speed": 0.86527, "distance": 11.7783, "steps": 33, "velocity_error": 0.0188339, "tilt_error": 0.00826312, "mean_tick_ms": 0.0103871, "worst_tick_ms": 4.02512, "failed_solves": 0, "faults": []}
+]

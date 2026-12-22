@@ -47,19 +47,39 @@ VectorXd WalkingController::standingPose(const RobotModel& robot) {
   return q;
 }
 
+VectorXd WalkingController::carryingPose(const RobotModel& robot) {
+  VectorXd q = standingPose(robot);
+  const std::pair<const char*, double> pose[] = {
+      {"l_shoulder_aa", 0.0}, {"r_shoulder_aa", 0.0}, {"l_shoulder_fe", -0.1}, {"r_shoulder_fe", -0.1},
+      {"l_shoulder_ie", 0.1}, {"r_shoulder_ie", -0.1}, {"l_elbow_fe", -1.8}, {"r_elbow_fe", -1.8}};
+  for (const auto& [name, angle] : pose) q[7 + robot.joint(name)] = angle;
+  return q;
+}
+
+void WalkingController::holdBox() {
+  carrying_ = true;
+  standing_ = carryingPose(robot_).tail(robot_.nu());
+}
+
 Eigen::Matrix<double, 6, 1> WalkingController::swingAcceleration(const SoleState& sole) {
-  constexpr double kPeak = 0.45;  // fraction of the swing at which lift tops out
   const double phase = plan_.swing_phase, rate = plan_.swing_rate;
   const Vector3d goal = plan_.foothold.position;
   const Matrix3d heading = yawRotation(heading_);
   const Vector3d travel = heading.transpose() * (goal - liftoff_.position);
 
   Vector3d position = Vector3d::Zero(), velocity = Vector3d::Zero(), acceleration = Vector3d::Zero();
-  const double arrivals[2] = {planner_.gait().forward_arrival, planner_.gait().sideways_arrival};
+  // On stairs the foot goes up before it goes forward, and forward before it goes down.
+  constexpr double kStair = 0.03;  // m of height change
+  const double climb = goal.z() - liftoff_.position.z();
+  const bool up = climb > kStair, down = climb < -kStair;
+  const double peak = down ? 0.62 : 0.45;  // fraction of the swing at which lift tops out
+  const double delay = up ? 0.18 : 0;
+  const double arrivals[2] = {up || down ? (up ? 1.0 : 0.74) : planner_.gait().forward_arrival, planner_.gait().sideways_arrival};
   for (int axis = 0; axis < 2; ++axis) {
-    const double s = std::min(phase / arrivals[axis], 1.0), s_rate = rate / arrivals[axis];
+    const double wait = axis == 0 ? delay : 0, span = arrivals[axis] - wait;
+    const double s = std::clamp((phase - wait) / span, 0.0, 1.0), s_rate = rate / span;
     // An arrival after touchdown still has to put the foot on its target when it lands.
-    const double reach = travel[axis] / minimumJerk(std::min(1 / arrivals[axis], 1.0));
+    const double reach = travel[axis] / minimumJerk(std::min((1 - wait) / span, 1.0));
     position[axis] = minimumJerk(s) * reach;
     velocity[axis] = minimumJerkRate(s) * s_rate * reach;
     acceleration[axis] = minimumJerkCurvature(s) * s_rate * s_rate * reach;
@@ -68,12 +88,14 @@ Eigen::Matrix<double, 6, 1> WalkingController::swingAcceleration(const SoleState
   velocity = heading * velocity;
   acceleration = heading * acceleration;
 
-  const bool rising = phase < kPeak;
-  const double top = std::max(liftoff_.position.z(), goal.z()) + planner_.gait().clearance;
+  const bool rising = phase < peak;
+  const double top = std::max({liftoff_.position.z(), goal.z(),
+                               planner_.terrain().level() ? goal.z() : planner_.highestGround(liftoff_.position.x(), goal.x())}) +
+                     planner_.gait().clearance;
   const double from = rising ? liftoff_.position.z() : top;
   const double to = rising ? top : goal.z() - 0.004;
-  const double span = rising ? kPeak : 1 - kPeak;
-  const double u = (rising ? phase : phase - kPeak) / span, u_rate = rate / span;
+  const double span = rising ? peak : 1 - peak;
+  const double u = (rising ? phase : phase - peak) / span, u_rate = rate / span;
   position.z() = from + minimumJerk(u) * (to - from);
   velocity.z() = minimumJerkRate(u) * u_rate * (to - from);
   acceleration.z() = minimumJerkCurvature(u) * u_rate * u_rate * (to - from);
@@ -88,7 +110,7 @@ Eigen::Matrix<double, 6, 1> WalkingController::swingAcceleration(const SoleState
   Eigen::Matrix<double, 6, 1> out;
   out.head<3>() = acceleration + 400 * (position - sole.position) + 40 * (velocity - sole.velocity);
   const double yaw = liftoff_.yaw + minimumJerk(phase) * wrap(plan_.foothold.yaw - liftoff_.yaw);
-  out.tail<3>() = 400 * rotationError(sole.rotation, yawRotation(yaw)) - 40 * sole.angular_velocity;
+  out.tail<3>() = 400 * rotationError(sole.rotation, plan_.foothold_tilt * yawRotation(yaw)) - 40 * sole.angular_velocity;
   return out;
 }
 
@@ -97,8 +119,9 @@ VectorXd WalkingController::postureAcceleration(const RobotState& state) const {
   // Arms swing against the legs, which cancels part of the yaw momentum of the swing leg.
   const Vector3d stride = robot_.sole(kLeft).position - robot_.sole(kRight).position;
   const double lead = std::cos(heading_) * stride.x() + std::sin(heading_) * stride.y();
-  target[robot_.joint("l_shoulder_fe")] += 0.8 * lead;
-  target[robot_.joint("r_shoulder_fe")] -= 0.8 * lead;
+  const double swing = carrying_ ? 0 : (planner_.terrain().level() ? 0.8 : 0.3) * lead;
+  target[robot_.joint("l_shoulder_fe")] += swing;
+  target[robot_.joint("r_shoulder_fe")] -= swing;
   return 100 * (target - state.q.tail(robot_.nu())) - 20 * state.v.tail(robot_.nu());
 }
 
@@ -122,10 +145,12 @@ const VectorXd& WalkingController::update(double dt, const RobotState& state) {
   }
 
   const Side support = plan_.swinging ? other(plan_.swing) : kLeft;
-  const double ground = plan_.swinging ? soles[support].position.z()
-                                       : 0.5 * (soles[0].position.z() + soles[1].position.z());
+  const double mean_sole = 0.5 * (soles[0].position.z() + soles[1].position.z());
+  const bool level = planner_.terrain().level();
+  const double ground = !level && was_updated_ ? plan_.ground : plan_.swinging ? soles[support].position.z() : mean_sole;
   const double height = robot_.com().z() - ground;
   plan_ = planner_.update(dt, robot_.com().head<2>(), robot_.comVelocity().head<2>(), height, soles, loaded);
+  was_updated_ = true;
   if (plan_.swinging && !was_swinging_) liftoff_ = soles[plan_.swing];
   was_swinging_ = plan_.swinging;
   heading_ += std::clamp(4 * dt * wrap(plan_.heading - heading_), -0.8 * dt, 0.8 * dt);
@@ -136,6 +161,7 @@ const VectorXd& WalkingController::update(double dt, const RobotState& state) {
   task.com_acceleration.head<2>() = plan_.com_acceleration;
   task.com_acceleration.z() =
       80 * (planner_.gait().com_height - height) - 16 * robot_.comVelocity().z();
+  if (!level) task.com_acceleration.z() += 16 * plan_.ground_velocity + plan_.ground_acceleration;
   const int pelvis = 1;
   task.pelvis_angular_acceleration = 120 * rotationError(robot_.bodyRotation(pelvis), yawRotation(heading_)) -
                                      18 * robot_.bodyAngularVelocity(pelvis);

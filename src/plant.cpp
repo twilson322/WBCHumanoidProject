@@ -88,6 +88,17 @@ RobotState Plant::truth() const {
   return state;
 }
 
+bool Plant::hitsRiser() const {
+  const mjData* d = data_.get();
+  for (int i = 0; i < d->ncon; ++i) {
+    if (d->contact[i].dim != 4 || std::abs(d->contact[i].frame[2]) > 0.7) continue;
+    double wrench[6];
+    mj_contactForce(model_.get(), d, i, wrench);
+    if (wrench[0] > 50) return true;
+  }
+  return false;
+}
+
 SensorReading Plant::sense() {
   const mjModel* m = model_.get();
   const mjData* d = data_.get();
@@ -113,7 +124,7 @@ SensorReading Plant::sense() {
 }
 
 bool Plant::fallen() const {
-  return data_->qpos[2] < 0.65 || data_->xmat[9 * torso_ + 8] < 0.6 || !std::isfinite(data_->qpos[2]);
+  return data_->qpos[2] - options_.terrain.height(data_->qpos[0]) < 0.65 || data_->xmat[9 * torso_ + 8] < 0.6 || !std::isfinite(data_->qpos[2]);
 }
 
 }  // namespace humanoid

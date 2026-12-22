@@ -15,7 +15,15 @@ constexpr double kDeclareAfter = 0.04;      // s
 constexpr double kFrictionSpeed = 0.05;     // rad/s
 }  // namespace
 
-FaultMonitor::FaultMonitor(const RobotModel& robot) : declared_(robot.nu(), false) {
+void FaultMonitor::ignoreArms(const RobotModel& robot) {
+  for (int i = 0; i < robot.nu(); ++i) {
+    const std::string name = mj_id2name(robot.mj(), mjOBJ_ACTUATOR, i);
+    for (const char* part : {"shoulder", "elbow", "wrist"})
+      if (name.find(part) != name.npos) ignored_[i] = true;
+  }
+}
+
+FaultMonitor::FaultMonitor(const RobotModel& robot) : declared_(robot.nu(), false), ignored_(robot.nu(), false) {
   const int nu = robot.nu();
   residual_.setZero(nu);
   filtered_command_.setZero(nu);
@@ -75,7 +83,7 @@ void FaultMonitor::update(double dt, double time, const RobotModel& robot, const
       missing_[i] += dt * residual_[i] * filtered_command_[i];
       energy_[i] += dt * filtered_command_[i] * filtered_command_[i];
     }
-    if (energy_[i] < kEvidence) continue;
+    if (ignored_[i] || energy_[i] < kEvidence) continue;
     const double estimate = std::clamp(1 - missing_[i] / energy_[i], 0.0, 1.2);
     suspect_time_[i] = estimate < kDeclareBelow ? suspect_time_[i] + dt : 0;
     if (!declared_[i] && suspect_time_[i] > kDeclareAfter) {
