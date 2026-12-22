@@ -5,6 +5,10 @@ its own sensors, steps to catch itself when shoved, and finds and works around a
 
 ![The robot mid-stride](docs/cover.jpg)
 
+The same C++ runs live in the browser at
+[whoistristanwilson.com/humanoid-whole-body-control](https://whoistristanwilson.com/humanoid-whole-body-control/), where
+you can shove the robot and break its motors.
+
 ## What Runs Every Millisecond
 
 | Part | File | Job |

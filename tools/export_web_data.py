@@ -163,7 +163,7 @@ if entry is None:
     projects["projects"].insert(0, entry)
 entry.update(title="Whole-Body Walking Control for a Full-Size Humanoid", area="Controls and Dynamics", completed="In progress",
              summary=content["summary"], tools=["C++", "MuJoCo", "Python"], cover=f"{page.name}/cover.jpg",
-             coverAlt=content["coverAlt"], repository="", palette="claret", published=True)
+             coverAlt=content["coverAlt"], repository="https://github.com/twilson322/WBCHumanoidProject", palette="claret", published=True)
 projects_file.write_text(json.dumps(projects, indent=2, ensure_ascii=False) + "\n")
 print("random", len(survived), len(randomized), "faults", stayed, "wrong while upright", wrong_upright, "of", upright_faults,
       "| push median", typical_push, "worst", worst_push, "| delays", statistics.median(delays), max(delays), "| found", judged_found, len(judged))
