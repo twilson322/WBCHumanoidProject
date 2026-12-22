@@ -1,0 +1,15 @@
+{
+  "note": "Measurements taken while building the controller, before the settings were frozen. The Errors section quotes them.",
+  "first_push_limit_Ns": 20,
+  "push_limit_after_timing_Ns": 40,
+  "false_touchdown_height_cm": 8,
+  "mean_push_before_fixes_Ns": 38,
+  "mean_push_after_fixes_Ns": 49,
+  "speed_before_pivot_mps": 0.46,
+  "speed_after_pivot_mps": 0.63,
+  "pivot_offset_cm": 5,
+  "speed_after_carry_through_mps": 0.93,
+  "tilt_drift_before_deg": 2.2,
+  "tilt_after_deg": 0.7,
+  "swing_acceleration_mps2": 27
+}
