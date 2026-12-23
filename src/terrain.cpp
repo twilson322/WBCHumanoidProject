@@ -26,8 +26,10 @@ void pairWith(mjSpec* spec, const char* a, const char* b, int dimensions) {
 
 void addStrip(mjSpec* spec, const Terrain::Strip& strip, int index) {
   constexpr double kThickness = 0.5;
-  const double angle = std::atan(strip.slope), run = strip.to - strip.from;
-  const Vector3d along(std::cos(angle), 0, std::sin(angle)), normal(-std::sin(angle), 0, std::cos(angle));
+  const double angle = std::atan(strip.slope);
+  const double run = strip.to - strip.from;
+  const Vector3d along(std::cos(angle), 0, std::sin(angle));
+  const Vector3d normal(-std::sin(angle), 0, std::cos(angle));
   const Vector3d top(strip.from + run / 2, 0, strip.heightAt(strip.from + run / 2));
   const Vector3d center = top - kThickness / 2 * normal;
   mjsGeom* geom = mjs_addGeom(mjs_findBody(spec, "world"), nullptr);
@@ -45,24 +47,29 @@ void addStrip(mjSpec* spec, const Terrain::Strip& strip, int index) {
   geom->quat[1] = 0;
   geom->quat[2] = -std::sin(angle / 2);
   geom->quat[3] = 0;
-  for (const char* sole : {"collision_l_sole", "collision_r_sole"}) pairWith(spec, sole, name, 4);
+  for (const char* sole : {"collision_l_sole", "collision_r_sole"}) {
+    pairWith(spec, sole, name, 4);
+  }
 }
 
-// Half of the box is fixed to each hand and a stiff weld joins the halves, so both arms share the load.
+// Half of the box is fixed to each hand and a stiff weld joins the halves, so both arms share the
+// load.
 void addBox(mjSpec* spec, const RobotModel& robot, const BoxLoad& box) {
   RobotModel posed(robot.mj());
   posed.update(WalkingController::carryingPose(posed), VectorXd::Zero(posed.nv()));
-  const mjData* d = posed.data();
+  const mjData* data = posed.data();
   const char* const hands[2] = {"l_wrist_pitch_link", "r_wrist_pitch_link"};
   std::array<Vector3d, 2> position;
   std::array<Matrix3d, 2> rotation;
   Vector3d center = Vector3d::Zero();
   for (int side = 0; side < 2; ++side) {
     const int body = mj_name2id(posed.mj(), mjOBJ_BODY, hands[side]);
-    position[side] = Eigen::Map<const Vector3d>(d->xpos + 3 * body);
+    position[side] = Eigen::Map<const Vector3d>(data->xpos + 3 * body);
     rotation[side] = posed.bodyRotation(body);
-    const int plate = mj_name2id(posed.mj(), mjOBJ_GEOM, side == kLeft ? "collision_l_hand_plate" : "collision_r_hand_plate");
-    center += 0.5 * Eigen::Map<const Vector3d>(d->geom_xpos + 3 * plate);
+    const int plate =
+        mj_name2id(posed.mj(), mjOBJ_GEOM,
+                   side == kLeft ? "collision_l_hand_plate" : "collision_r_hand_plate");
+    center += 0.5 * Eigen::Map<const Vector3d>(data->geom_xpos + 3 * plate);
   }
   for (int side = 0; side < 2; ++side) {
     const Vector3d half = center + Vector3d(0, (side == kLeft ? 1 : -1) * kBoxWidth / 4, 0);
@@ -81,7 +88,9 @@ void addBox(mjSpec* spec, const RobotModel& robot, const BoxLoad& box) {
     const double quat[4] = {turn.w(), turn.x(), turn.y(), turn.z()};
     std::copy(quat, quat + 4, body->quat);
     geom->mass = box.mass / 2;
-    for (const char* leg : {"collision_capsule_body_l_thigh", "collision_capsule_body_r_thigh"}) pairWith(spec, name, leg, 1);
+    for (const char* leg : {"collision_capsule_body_l_thigh", "collision_capsule_body_r_thigh"}) {
+      pairWith(spec, name, leg, 1);
+    }
     pairWith(spec, name, "collision_cylinder_torso", 1);
   }
   mjsEquality* grip = mjs_addEquality(spec, nullptr);
@@ -104,12 +113,18 @@ Terrain Terrain::stairs(double start, double rise, double tread, int count, doub
   Terrain terrain;
   double x = start;
   const auto add = [&](double length, double height) {
-    if (height != 0) terrain.strips_.push_back({x, x + length, height, 0});
+    if (height != 0) {
+      terrain.strips_.push_back({x, x + length, height, 0});
+    }
     x += length;
   };
-  for (int i = 1; i < count; ++i) add(tread, i * rise);
+  for (int i = 1; i < count; ++i) {
+    add(tread, i * rise);
+  }
   add(landing, count * rise);
-  for (int i = count - 1; i > 0; --i) add(tread, i * rise);
+  for (int i = count - 1; i > 0; --i) {
+    add(tread, i * rise);
+  }
   return terrain;
 }
 
@@ -128,8 +143,11 @@ Terrain& Terrain::then(const Terrain& next) {
 }
 
 const Terrain::Strip* Terrain::at(double x) const {
-  for (const Strip& strip : strips_)
-    if (x >= strip.from && x < strip.to) return &strip;
+  for (const Strip& strip : strips_) {
+    if (x >= strip.from && x < strip.to) {
+      return &strip;
+    }
+  }
   return nullptr;
 }
 
@@ -140,29 +158,45 @@ double Terrain::height(double x) const {
 
 Matrix3d Terrain::tilt(double x) const {
   const Strip* strip = at(x);
-  return Eigen::AngleAxisd(strip ? -std::atan(strip->slope) : 0, Vector3d::UnitY()).toRotationMatrix();
+  return Eigen::AngleAxisd(strip ? -std::atan(strip->slope) : 0, Vector3d::UnitY())
+      .toRotationMatrix();
 }
 
 double Terrain::highestBetween(double a, double b) const {
-  if (a > b) std::swap(a, b);
+  if (a > b) {
+    std::swap(a, b);
+  }
   double highest = std::max(height(a), height(b));
-  for (const Strip& strip : strips_)
-    if (strip.to > a && strip.from < b)
-      highest = std::max({highest, strip.heightAt(std::max(a, strip.from)), strip.heightAt(std::min(b, strip.to))});
+  for (const Strip& strip : strips_) {
+    if (strip.to > a && strip.from < b) {
+      highest = std::max({highest, strip.heightAt(std::max(a, strip.from)),
+                          strip.heightAt(std::min(b, strip.to))});
+    }
+  }
   return highest;
 }
 
 double Terrain::nearestFlatSpot(double x, double half_length) const {
-  if (strips_.empty()) return x;
-  double best = x, distance = std::numeric_limits<double>::infinity();
+  if (strips_.empty()) {
+    return x;
+  }
+  double best = x;
+  double distance = std::numeric_limits<double>::infinity();
   const auto offer = [&](double from, double to) {
-    if (to - from < 2 * half_length) return;
+    if (to - from < 2 * half_length) {
+      return;
+    }
     const double spot = std::clamp(x, from + half_length, to - half_length);
-    if (std::abs(spot - x) < distance) distance = std::abs(spot - x), best = spot;
+    if (std::abs(spot - x) < distance) {
+      distance = std::abs(spot - x);
+      best = spot;
+    }
   };
   double level_from = -kPlateau;
   for (const Strip& strip : strips_) {
-    if (strip.from > level_from) offer(level_from, strip.from);
+    if (strip.from > level_from) {
+      offer(level_from, strip.from);
+    }
     offer(strip.from, strip.to);
     level_from = strip.to;
   }
@@ -170,18 +204,27 @@ double Terrain::nearestFlatSpot(double x, double half_length) const {
   return best;
 }
 
-mjModel* loadWorld(const char* robot_file, const Terrain& terrain, const BoxLoad& box, char* error, int error_size) {
+mjModel* loadWorld(const char* robot_file, const Terrain& terrain, const BoxLoad& box, char* error,
+                   int error_size) {
   mjSpec* spec = mj_parseXML(robot_file, nullptr, error, error_size);
-  if (!spec) return nullptr;
-  for (size_t i = 0; i < terrain.strips().size(); ++i) addStrip(spec, terrain.strips()[i], int(i));
+  if (!spec) {
+    return nullptr;
+  }
+  for (size_t i = 0; i < terrain.strips().size(); ++i) {
+    addStrip(spec, terrain.strips()[i], int(i));
+  }
   if (box.mass > 0) {
     mjModel* bare = mj_loadXML(robot_file, nullptr, error, error_size);
-    if (!bare) return mj_deleteSpec(spec), nullptr;
+    if (!bare) {
+      return mj_deleteSpec(spec), nullptr;
+    }
     addBox(spec, RobotModel(bare), box);
     mj_deleteModel(bare);
   }
   mjModel* model = mj_compile(spec, nullptr);
-  if (!model) std::snprintf(error, error_size, "%s", mjs_getError(spec));
+  if (!model) {
+    std::snprintf(error, error_size, "%s", mjs_getError(spec));
+  }
   mj_deleteSpec(spec);
   return model;
 }

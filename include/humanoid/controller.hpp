@@ -6,7 +6,7 @@
 namespace humanoid {
 
 struct RobotState {
-  VectorXd q, v;                          // floating base then joints, in the model's layout
+  VectorXd q, v;                             // floating base then joints, in the model's layout
   std::array<double, 2> foot_load = {0, 0};  // N, measured
 };
 
@@ -39,7 +39,20 @@ class WalkingController {
   int failedSolves() const { return failed_solves_; }
 
  private:
-  Eigen::Matrix<double, 6, 1> swingAcceleration(const SoleState& sole);
+  struct SwingPath {
+    Vector3d position = Vector3d::Zero();
+    Vector3d velocity = Vector3d::Zero();
+    Vector3d acceleration = Vector3d::Zero();
+  };
+
+  void updatePlan(const RobotState& state);
+  double groundHeight(const std::array<FootPose, 2>& soles) const;
+  WholeBodyTask wholeBodyTask(const RobotState& state);
+  void updatePlannedMotion();
+  VectorXd motorTorque() const;
+  SwingPath horizontalSwing() const;
+  void addLift(SwingPath& path) const;
+  Eigen::Matrix<double, 6, 1> swingAcceleration(const SoleState& sole) const;
   VectorXd postureAcceleration(const RobotState& state) const;
 
   RobotModel robot_;
@@ -47,12 +60,13 @@ class WalkingController {
   WholeBodyQp qp_;
   PlannerOutput plan_;
   const WholeBodySolution* solution_ = nullptr;
-  VectorXd standing_, torque_, torque_limit_, strength_, friction_, planned_velocity_, planned_position_;
+  VectorXd standing_, torque_, torque_limit_, strength_, friction_, planned_velocity_,
+      planned_position_, joints_, joint_rates_;
   FootPose liftoff_;
   bool carrying_ = false;
-  bool started_ = false, was_swinging_ = false, was_updated_ = false;
+  bool started_ = false, was_swinging_ = false;
   int failed_solves_ = 0;
-  double heading_ = 0, dt_ = 0.001;
+  double heading_ = 0, height_ = 0, dt_ = 0.001;
 };
 
 double yawOf(const Matrix3d& rotation);

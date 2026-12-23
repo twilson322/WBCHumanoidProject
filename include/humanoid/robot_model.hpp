@@ -17,19 +17,21 @@ using Eigen::VectorXd;
 using RowMatrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 
 enum Side { kLeft = 0, kRight = 1 };
-inline Side other(Side side) { return side == kLeft ? kRight : kLeft; }
+inline Side other(Side side) {
+  return side == kLeft ? kRight : kLeft;
+}
 
 struct SoleState {
   Vector3d position;
   Matrix3d rotation;
   Vector3d velocity;
   Vector3d angular_velocity;
-  RowMatrix jacobian;       // 6 x nv, linear rows first, world axes, at the center of the sole
+  RowMatrix jacobian;  // 6 x nv, linear rows first, world axes, at the center of the sole
   Eigen::Matrix<double, 6, 1> bias;  // jacobian time derivative times velocity
 };
 
-// Rigid-body quantities the controller needs, computed from the controller's own copy of the robot. The controller
-// never touches the simulated plant's data.
+// Rigid-body quantities the controller needs, computed from the controller's own copy of the robot.
+// The controller never touches the simulated plant's data.
 class RobotModel {
  public:
   explicit RobotModel(const mjModel* nominal);
@@ -64,8 +66,12 @@ class RobotModel {
   static constexpr double kSoleHalfWidth = 0.0425;
 
  private:
-  struct ModelDeleter { void operator()(mjModel* m) const { mj_deleteModel(m); } };
-  struct DataDeleter { void operator()(mjData* d) const { mj_deleteData(d); } };
+  struct ModelDeleter {
+    void operator()(mjModel* m) const { mj_deleteModel(m); }
+  };
+  struct DataDeleter {
+    void operator()(mjData* d) const { mj_deleteData(d); }
+  };
   std::unique_ptr<mjModel, ModelDeleter> model_;
   std::unique_ptr<mjData, DataDeleter> data_;
   double mass_ = 0, carried_ = 0;

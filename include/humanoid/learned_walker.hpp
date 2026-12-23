@@ -7,16 +7,18 @@
 
 namespace humanoid {
 
-// One walking cycle at several speeds, recorded from the model-based controller. The learned policy starts from it.
+// One walking cycle at several speeds, recorded from the model-based controller. The learned policy
+// starts from it.
 struct GaitReference {
   static constexpr int kBins = 64;
   struct Pose {
-    VectorXd joints, joint_rates, targets;  // targets already hold the torque the teacher used, as a position offset
-    double height = 0;                      // m, pelvis
-    std::array<double, 2> load = {0, 0};    // N on each foot
+    VectorXd joints, joint_rates,
+        targets;        // targets already hold the torque the teacher used, as a position offset
+    double height = 0;  // m, pelvis
+    std::array<double, 2> load = {0, 0};  // N on each foot
   };
-  double period = 1.14;       // s for two steps
-  std::vector<double> speeds;  // m/s
+  double period = 1.14;                   // s for two steps
+  std::vector<double> speeds;             // m/s
   std::vector<std::vector<Pose>> cycles;  // [speed][bin]
 
   Pose at(double speed, double phase) const;
@@ -32,18 +34,22 @@ struct Policy {
   static Policy load(const std::string& file);
 };
 
-// Runs a policy 50 times a second. It corrects the reference gait's joint targets, and joint loops track them.
+// Runs a policy 50 times a second. It corrects the reference gait's joint targets, and joint loops
+// track them.
 class LearnedWalker {
  public:
   static constexpr double kPolicyPeriod = 0.02;
-  static constexpr int kDriven = 15;             // legs and waist. The arms follow the reference.
-  static constexpr int kActions = kDriven + 1;   // the last one speeds the gait up or slows it down
+  static constexpr int kDriven = 15;            // legs and waist. The arms follow the reference.
+  static constexpr int kActions = kDriven + 1;  // the last one speeds the gait up or slows it down
   static constexpr int kObservations = 3 + 3 + 3 + 3 + 2 + 3 * kDriven + 1;
 
   LearnedWalker(const RobotModel& robot, const GaitReference& reference);
 
   void reset(double phase, const VelocityCommand& command);
-  void setCommand(const VelocityCommand& command) { command_ = command, wanted_turn_ = command.turn; }
+  void setCommand(const VelocityCommand& command) {
+    command_ = command;
+    wanted_turn_ = command.turn;
+  }
   VectorXf observe(const RobotState& state) const;
   void act(const VectorXf& action);
   // Calls the policy whenever its period has passed.

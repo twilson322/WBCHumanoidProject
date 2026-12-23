@@ -1,0 +1,201 @@
+{
+ "summary": "A simulated full-size humanoid robot that walks at {topSpeed} m/s, catches itself when shoved and carries a {box} kg box up the stairs.",
+ "coverAlt": "A white humanoid robot mid-stride on a claret stage, leaving butter-yellow footprints",
+ "dek": "This robot walks live in your browser. My C++ program decides what all of its motors do, a thousand times a second. It knows only what its sensors tell it. Shove it, weaken a motor, hand it a box or send it up the stairs.",
+ "figures": [
+  {
+   "value": "{topSpeedExact} m/s",
+   "label": "steady walking speed, using only its own sensors. That is a slow human walk"
+  },
+  {
+   "value": "{typicalPush} N·s",
+   "label": "typical shove it recovers from, from {directions} directions. It is enough to change its speed by {pushSpeed} m/s"
+  },
+  {
+   "value": "{findDelay} ms",
+   "label": "typical time to work out which leg motor has become weak"
+  },
+  {
+   "value": "{sureRise} cm",
+   "label": "highest stairs it climbs every time in {climbRuns} tries. Normal stairs are about 17 cm"
+  }
+ ],
+ "story": [
+  {
+   "heading": "Walking Is Controlled Falling",
+   "text": "With every step, a robot tips forward and catches itself with the next foot. It can only push on the floor, never pull, and only where its feet are. If a foot lands in the wrong place, it falls."
+  },
+  {
+   "heading": "The Robot",
+   "text": "I used the published model of Apollo, a full-size humanoid by Apptronik. It has the right weight, size and motor strength for each joint. Everything here happens in a physics simulation."
+  },
+  {
+   "heading": "Knowing Where It Is",
+   "text": "No sensor tells the robot how fast it moves. It works that out from the angles of its joints and a motion sensor like the one in a phone. The trick is that a foot that carries weight does not move."
+  },
+  {
+   "heading": "Where to Step Next",
+   "text": "There is always one spot on the floor where a foot would bring the robot to a stop. I call it the balance point. The robot keeps track of it and chooses where and when to put down its next foot."
+  },
+  {
+   "heading": "Moving All the Motors",
+   "text": "A thousand times a second, the program looks for the motor forces that do everything at once. Stay upright, swing the leg, keep the chest up. It never asks a motor for more than it can give."
+  },
+  {
+   "heading": "Carrying a Box",
+   "text": "When the robot takes a box, it first weighs it with its feet, like standing on a scale. Then it counts the box as part of its own body."
+  },
+  {
+   "heading": "Weak Motors",
+   "text": "The robot compares how it moved with how it should have moved. If a joint does less than it was told, that motor must be weak. The robot then slows down and spares it."
+  },
+  {
+   "heading": "Learning to Walk Alone",
+   "text": "The second controller was never told how to walk. A neural network tried for {trainingHours} hours and {trainingSteps} million steps, and got points for staying up and moving at the right speed. This is called reinforcement learning."
+  }
+ ],
+ "loopIntro": "These four things happen every millisecond, in this order. Together they take {tickMean} ms on average, so the computer is idle most of the time.",
+ "loop": [
+  {
+   "name": "Sense",
+   "text": "Work out where the body is and how fast it moves"
+  },
+  {
+   "name": "Model",
+   "text": "Calculate how heavy each part is and how it is moving"
+  },
+  {
+   "name": "Plan and Solve",
+   "text": "Choose the next step and the force of every motor"
+  },
+  {
+   "name": "Watch",
+   "text": "Check all 32 motors for lost strength"
+  }
+ ],
+ "results": [
+  {
+   "kind": "speed",
+   "heading": "It Walks as Fast as It Is Told",
+   "text": [
+    "Each point is a 15-second walk. From {backward} m/s backward to {topSpeed} m/s forward, it keeps its speed to within {speedMiss} cm/s. At {tooFast} m/s it falls."
+   ]
+  },
+  {
+   "kind": "push",
+   "heading": "It Catches Itself",
+   "text": [
+    "I shoved it from {directions} directions, harder and harder, until it fell. The further out the line, the harder the shove it takes. A typical limit is {typicalPush} N·s and the weakest is {worstPush} N·s.",
+    "It is weakest to the side. When it is pushed over the leg it stands on, the other leg is in the way."
+   ]
+  },
+  {
+   "kind": "faults",
+   "heading": "It Keeps Walking on a Weak Motor",
+   "text": [
+    "I weakened one leg motor at a time and did not tell the robot. If it reacts to the fault, it stays up in {stayedOn} of {faultRuns} tries. If it ignores it, {stayedOff}.",
+    "It found the right motor in {judgedFound} of {judged} tries. The ankle's side motor works too gently to be judged, and the robot walks fine without it."
+   ]
+  },
+  {
+   "kind": "trace",
+   "heading": "One Weak Knee, Up Close",
+   "text": [
+    "At 6 s the left knee drops to 30% of its strength. The robot notices after {kneeDelay} ms and works out how much is left."
+   ]
+  },
+  {
+   "kind": "stairs",
+   "heading": "It Carries a Box up the Stairs",
+   "text": [
+    "Five stairs up, five stairs down, {climbRuns} times for each stair height. It always makes it up to {sureRise} cm with empty hands and {sureRiseBox} cm with a {box} kg box.",
+    "Going down is harder. {fallsDown} of its {falls} falls happened there. It is given a map of the stairs, because it has no camera."
+   ]
+  },
+  {
+   "kind": "boxes",
+   "heading": "Weighing the Box Matters",
+   "text": [
+    "If the robot does not weigh the box, it falls over with {tooHeavyBlind} kg. If it does, it carries {heaviest} kg every time. At {tooHeavy} kg it tips forward before its first step."
+   ]
+  },
+  {
+   "kind": "rivals",
+   "heading": "My Program against the One That Learned",
+   "text": [
+    "Both got the same robot and the same tests. On flat ground the learned one falls less, in {rivalFalls} of {walks} walks against {ownFalls}. My program takes harder shoves from the front and back.",
+    "The learned one cannot climb stairs, because it never practiced them. It also cannot say which motor is broken."
+   ]
+  },
+  {
+   "kind": "random",
+   "heading": "Everything at Once",
+   "text": [
+    "For {walks} walks I changed everything at random. Its speed, a hidden weight on its chest, a slippery floor, noisy sensors and two shoves. It stayed up in {survivedWalks}."
+   ]
+  }
+ ],
+ "log": [
+  {
+   "title": "It Knew Where to Step but Not When",
+   "symptom": "The first version fell after a {firstPush} N·s shove to the side.",
+   "cause": "It could change where its foot landed, but it always stepped at the same rhythm. That was too late.",
+   "fix": "It can now step earlier as well. That doubled the shove it could take to {timedPush} N·s."
+  },
+  {
+   "title": "It Stepped on Air",
+   "symptom": "Sometimes it fell one step after a good save.",
+   "cause": "Swinging a foot quickly felt like touching the floor. The robot put its weight on a foot that was still {falseTouchdown} cm up.",
+   "fix": "It now also checks that the foot is near the floor."
+  },
+  {
+   "title": "Its Heel Caught the Stair",
+   "symptom": "With a box, it climbed the stairs and then fell on the way down almost every time.",
+   "cause": "It bent its knee too early, and its heel came down on the stair it was leaving.",
+   "fix": "It now moves the foot forward first and then lowers its body. It went from 1 good walk in 12 to 12 in 12."
+  },
+  {
+   "title": "The Box Threw It into the Air",
+   "symptom": "The first time I gave it a box, it hopped off the floor and fell.",
+   "cause": "I had attached the box one meter from its hands by mistake, and the arms fought against it with full strength.",
+   "fix": "I moved it to the right place. Boxes of up to {heaviest} kg then worked at once."
+  },
+  {
+   "title": "It Learned to Be Lazy",
+   "symptom": "Told to walk at 0.5 m/s, the learned controller walked at 0.42 m/s.",
+   "cause": "It lost almost no points for being slow, and slow was easier.",
+   "fix": "I made slowness cost more points. It is now off by {rivalSpeedError} cm/s."
+  }
+ ],
+ "testIntro": "21 automated checks run in under a minute. These are the main ones.",
+ "tests": [
+  "The motor forces it chooses obey the laws of motion.",
+  "Its feet never push sideways harder than friction allows.",
+  "It never asks a weak knee for more than it has left.",
+  "It knows its own speed to within 5 cm/s.",
+  "A healthy robot raises no alarm, and a weak knee is found.",
+  "Every step on the stairs lands on one stair.",
+  "It carries a 10 kg box over the stairs.",
+  "The learned controller keeps walking after a shove.",
+  "The same start always gives the same walk."
+ ],
+ "notes": [
+  {
+   "heading": "Where the Numbers Come From",
+   "text": "A script reads every number on this page from saved simulation results. The numbers under Errors are from my notes while building it."
+  },
+  {
+   "heading": "What Is Left Out",
+   "text": "The robot has no camera, so it is given a map of the ground. The box is already in its hands. Only its feet, legs and body can touch things."
+  },
+  {
+   "heading": "The Robot Above",
+   "text": "It runs the same C++ program as the studies, in your browser. On a slow device it moves in slow motion."
+  },
+  {
+   "heading": "References",
+   "text": "Englsberger, Ott and Albu-Schäffer (2015), on the balance point. Khadiv and others (2020), on step timing. Bloesch and others (2012), on sensing. De Luca and others (2006), on finding faults. Schulman and others (2017) and Peng and others (2018), on learning."
+  }
+ ],
+ "run": "# Needs CMake, a C++17 compiler, Eigen and MuJoCo 3.3.2\ncmake -B build -DMUJOCO_ROOT=<mujoco folder>\ncmake --build build -j\n./build/test_controller\n\n# One walk, with a shove and a failing knee\n./build/walk --speed 0.6 --push-y 300 --weak l_knee_fe 0.3\n\n# Up a staircase with a 10 kg box, then the learned policy on the flat\n./build/walk --speed 0.5 --stairs 0.17 0.29 --box 10 --seconds 15\n./build/walk --speed 0.5 --policy policy/walk.bin\n\n# The studies, about two hours in all on two cores\n./build/study\n\n# Train a policy for two hours\n./build/train 2\npython3 tools/export_web_data.py <site page folder> <site projects.json>"
+}

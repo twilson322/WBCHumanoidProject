@@ -8,15 +8,16 @@
 namespace humanoid {
 
 struct PlantOptions {
-  double motor_lag = 0.002;       // s, first-order torque response
-  double payload = 0;             // kg carried in front of the chest, unknown to the controller
+  double motor_lag = 0.002;  // s, first-order torque response
+  double payload = 0;        // kg carried in front of the chest, unknown to the controller
   double floor_friction = 0.8;
-  double sensor_noise = 1;        // scales every noise and bias below
+  double sensor_noise = 1;  // scales every noise and bias below
   unsigned seed = 1;
-  Terrain terrain;                // must match the strips compiled into the model
+  Terrain terrain;  // must match the strips compiled into the model
 };
 
-// The simulated robot: MuJoCo physics at 2 kHz with motor lag, joint friction, torque limits and weakened motors.
+// The simulated robot: MuJoCo physics at 2 kHz with motor lag, joint friction, torque limits and
+// weakened motors.
 class Plant {
  public:
   Plant(const mjModel* nominal, const PlantOptions& options);
@@ -37,8 +38,12 @@ class Plant {
   const VectorXd& appliedTorque() const { return torque_; }
 
  private:
-  struct ModelDeleter { void operator()(mjModel* m) const { mj_deleteModel(m); } };
-  struct DataDeleter { void operator()(mjData* d) const { mj_deleteData(d); } };
+  struct ModelDeleter {
+    void operator()(mjModel* m) const { mj_deleteModel(m); }
+  };
+  struct DataDeleter {
+    void operator()(mjData* d) const { mj_deleteData(d); }
+  };
   std::unique_ptr<mjModel, ModelDeleter> model_;
   std::unique_ptr<mjData, DataDeleter> data_;
   PlantOptions options_;

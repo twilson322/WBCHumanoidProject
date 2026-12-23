@@ -17,7 +17,10 @@ void check(bool passed, const char* what, double value) {
 mjModel* loadModel() {
   char error[500];
   mjModel* model = mj_loadXML("model/apollo.xml", nullptr, error, sizeof error);
-  if (!model) std::fprintf(stderr, "%s\n", error), std::exit(1);
+  if (!model) {
+    std::fprintf(stderr, "%s\n", error);
+    std::exit(1);
+  }
   return model;
 }
 
@@ -39,25 +42,28 @@ void soleJacobiansMatchFiniteDifferences(const mjModel* model) {
   RobotModel robot(model);
   VectorXd v;
   const VectorXd q = randomConfiguration(robot, &v, 3);
-  constexpr double h = 1e-6;
-  robot.update(integrate(model, q, v, -h), v);
+  constexpr double step = 1e-6;
+  robot.update(integrate(model, q, v, -step), v);
   const SoleState before = robot.sole(kLeft);
   const Vector3d com_before = robot.com();
-  robot.update(integrate(model, q, v, h), v);
+  robot.update(integrate(model, q, v, step), v);
   const SoleState after = robot.sole(kLeft);
   const Vector3d com_after = robot.com();
   robot.update(q, v);
   const SoleState& sole = robot.sole(kLeft);
-  check(((after.position - before.position) / (2 * h) - sole.velocity).norm() < 1e-6, "sole velocity equals its position's rate",
-        ((after.position - before.position) / (2 * h) - sole.velocity).norm());
-  check(((com_after - com_before) / (2 * h) - robot.comVelocity()).norm() < 1e-6, "center of mass velocity equals its position's rate",
-        ((com_after - com_before) / (2 * h) - robot.comVelocity()).norm());
-  const Vector3d bias = (after.velocity - before.velocity) / (2 * h);
-  check((bias - sole.bias.head<3>()).norm() < 1e-4, "sole bias acceleration matches finite differences",
-        (bias - sole.bias.head<3>()).norm());
+  check(((after.position - before.position) / (2 * step) - sole.velocity).norm() < 1e-6,
+        "sole velocity equals its position's rate",
+        ((after.position - before.position) / (2 * step) - sole.velocity).norm());
+  check(((com_after - com_before) / (2 * step) - robot.comVelocity()).norm() < 1e-6,
+        "center of mass velocity equals its position's rate",
+        ((com_after - com_before) / (2 * step) - robot.comVelocity()).norm());
+  const Vector3d bias = (after.velocity - before.velocity) / (2 * step);
+  check((bias - sole.bias.head<3>()).norm() < 1e-4,
+        "sole bias acceleration matches finite differences", (bias - sole.bias.head<3>()).norm());
 }
 
-// The solver's torques, put into MuJoCo with its contact forces, must reproduce the solver's accelerations.
+// The solver's torques, put into MuJoCo with its contact forces, must reproduce the solver's
+// accelerations.
 void solutionObeysTheEquationsOfMotion(const mjModel* model) {
   RobotModel robot(model);
   VectorXd v;
@@ -71,16 +77,21 @@ void solutionObeysTheEquationsOfMotion(const mjModel* model) {
   const WholeBodySolution& solution = qp.solve(robot, v.tail(robot.nu()), q.tail(robot.nu()), task);
   VectorXd force = robot.bias() * -1;
   force.tail(robot.nu()) += solution.torque;
-  for (Side side : {kLeft, kRight}) force += robot.sole(side).jacobian.transpose() * solution.sole_wrench[side];
+  for (Side side : {kLeft, kRight}) {
+    force += robot.sole(side).jacobian.transpose() * solution.sole_wrench[side];
+  }
   const VectorXd acceleration = robot.massMatrix().ldlt().solve(force);
   const double error = (acceleration - solution.acceleration).norm() / acceleration.norm();
-  check(solution.ok && error < 1e-6, "solver's torques and forces give the solver's accelerations", error);
+  check(solution.ok && error < 1e-6, "solver's torques and forces give the solver's accelerations",
+        error);
   double worst_friction = 0;
   for (Side side : {kLeft, kRight}) {
-    const Vector3d local = robot.sole(side).rotation.transpose() * solution.sole_wrench[side].head<3>();
+    const Vector3d local =
+        robot.sole(side).rotation.transpose() * solution.sole_wrench[side].head<3>();
     worst_friction = std::max(worst_friction, local.head<2>().norm() / local.z());
   }
-  check(worst_friction <= 0.6 + 1e-6, "contact forces stay inside the friction cone", worst_friction);
+  check(worst_friction <= 0.6 + 1e-6, "contact forces stay inside the friction cone",
+        worst_friction);
 }
 
 void weakMotorsAreNeverOverdriven(const mjModel* model) {
@@ -93,7 +104,10 @@ void weakMotorsAreNeverOverdriven(const mjModel* model) {
   s.command.forward = 0.6;
   s.motor_faults = {{"l_knee_fe", 0, 0.4}};
   runScenario(model, s, [&](const Snapshot& now) {
-    if (now.time > 3) worst = std::max(worst, std::abs(now.controller.solution().torque[knee]) / model->actuator_ctrlrange[2 * knee + 1]);
+    if (now.time > 3) {
+      worst = std::max(worst, std::abs(now.controller.solution().torque[knee]) /
+                                  model->actuator_ctrlrange[2 * knee + 1]);
+    }
   });
   check(worst <= 0.45, "solver plans within a weak knee's remaining torque", worst);
 }
@@ -103,8 +117,10 @@ void projectionLandsOnTheFoot() {
   const Vector2d inside = projectOntoFeet({1.01, 2.01}, foot, 0);
   const Vector2d outside = projectOntoFeet({3, 2}, foot, 0);
   const Vector2d local = Eigen::Rotation2Dd(-0.3) * (outside - Vector2d(1, 2));
-  check((inside - Vector2d(1.01, 2.01)).norm() < 1e-12, "a point on the sole is left alone", (inside - Vector2d(1.01, 2.01)).norm());
-  check(std::abs(local.x() - 0.1) < 1e-9 && std::abs(local.y()) <= 0.0425 + 1e-9, "a point off the sole moves to its edge", local.x());
+  check((inside - Vector2d(1.01, 2.01)).norm() < 1e-12, "a point on the sole is left alone",
+        (inside - Vector2d(1.01, 2.01)).norm());
+  check(std::abs(local.x() - 0.1) < 1e-9 && std::abs(local.y()) <= 0.0425 + 1e-9,
+        "a point off the sole moves to its edge", local.x());
 }
 
 void walksOnItsOwnSensors(const mjModel* model) {
@@ -112,7 +128,8 @@ void walksOnItsOwnSensors(const mjModel* model) {
   s.duration = 12;
   s.command.forward = 0.6;
   const Outcome o = runScenario(model, s);
-  check(!o.fell && std::abs(o.mean_speed - 0.6) < 0.1, "walks at the commanded 0.6 m/s", o.mean_speed);
+  check(!o.fell && std::abs(o.mean_speed - 0.6) < 0.1, "walks at the commanded 0.6 m/s",
+        o.mean_speed);
   check(o.velocity_error < 0.05, "estimates its velocity within 0.05 m/s rms", o.velocity_error);
   check(o.failed_solves == 0, "solver never fails", o.failed_solves);
   check(o.faults.empty(), "raises no false alarm on a healthy robot", double(o.faults.size()));
@@ -124,16 +141,19 @@ void findsAndSizesAWeakKnee(const mjModel* model) {
   s.command.forward = 0.6;
   s.motor_faults = {{"r_knee_fe", 5, 0.4}};
   const Outcome o = runScenario(model, s);
-  const bool found = o.faults.size() == 1 && o.faults[0].joint == mj_name2id(model, mjOBJ_ACTUATOR, "r_knee_fe");
+  const bool found =
+      o.faults.size() == 1 && o.faults[0].joint == mj_name2id(model, mjOBJ_ACTUATOR, "r_knee_fe");
   check(found && !o.fell, "names the weak knee and keeps walking", double(o.faults.size()));
-  check(found && std::abs(o.faults[0].strength - 0.4) < 0.08, "sizes the lost strength", found ? o.faults[0].strength : -1);
+  check(found && std::abs(o.faults[0].strength - 0.4) < 0.08, "sizes the lost strength",
+        found ? o.faults[0].strength : -1);
 }
 
 void sameSeedSameWalk(const mjModel* model) {
   Scenario s;
   s.duration = 5;
   s.pushes = {{3, 0.1, {0, 200, 0}}};
-  const double first = runScenario(model, s).distance, second = runScenario(model, s).distance;
+  const double first = runScenario(model, s).distance;
+  const double second = runScenario(model, s).distance;
   check(first == second, "the same seed gives the same walk", first - second);
 }
 
@@ -159,7 +179,8 @@ void mapMatchesTheWorld() {
   mj_forward(world, data);
   double worst = 0;
   for (double x = 0.813; x < course.end() + 0.5; x += 0.107) {
-    const double from[3] = {x, 0.9, 5}, down[3] = {0, 0, -1};
+    const double from[3] = {x, 0.9, 5};
+    const double down[3] = {0, 0, -1};
     const mjtByte groups[mjNGROUP] = {1, 1, 0, 0, 0, 0};  // the floor and the strips, not the robot
     int geom = -1;
     const double distance = mj_ray(world, data, from, down, groups, 1, -1, &geom);
@@ -181,22 +202,25 @@ void climbsWithAWeighedBox(const mjModel* model) {
   mjModel* world = loadWorld("model/apollo.xml", s.plant.terrain, {10}, error, sizeof error);
   s.world = world;
   const Outcome o = runScenario(model, s);
-  check(!o.fell && o.furthest > s.plant.terrain.end(), "carries a 10 kg box over a 17 cm staircase", o.furthest);
-  check(std::abs(o.weighed - 10) < 0.5, "weighs the box through its feet within half a kilogram", o.weighed);
+  check(!o.fell && o.furthest > s.plant.terrain.end(), "carries a 10 kg box over a 17 cm staircase",
+        o.furthest);
+  check(std::abs(o.weighed - 10) < 0.5, "weighs the box through its feet within half a kilogram",
+        o.weighed);
   mj_deleteModel(world);
 }
 
 void networkGradientMatchesFiniteDifferences() {
   std::mt19937 random(2);
   Network network({5, 8, 6, 3}, 1, random);
-  const MatrixXf input = MatrixXf::Random(5, 4), pull = MatrixXf::Random(3, 4);
+  const MatrixXf input = MatrixXf::Random(5, 4);
+  const MatrixXf pull = MatrixXf::Random(3, 4);
   Network::Trace trace;
   network.evaluate(input, trace);
   auto gradient = network.zeros();
   network.backpropagate(trace, pull, gradient);
   float worst = 0;
   constexpr float h = 2e-3f;
-  for (size_t layer = 0; layer < gradient.size(); ++layer)
+  for (size_t layer = 0; layer < gradient.size(); ++layer) {
     for (int i = 0; i < gradient[layer].weight.size(); i += 3) {
       float& weight = network.layers()[layer].weight.data()[i];
       const float saved = weight;
@@ -207,6 +231,7 @@ void networkGradientMatchesFiniteDifferences() {
       weight = saved;
       worst = std::max(worst, std::abs((up - down) / (2 * h) - gradient[layer].weight.data()[i]));
     }
+  }
   check(worst < 5e-3f, "the network's gradient matches finite differences", worst);
 }
 
@@ -218,7 +243,8 @@ void learnedPolicyWalksOnTheSamePlant(const mjModel* model) {
   s.duration = 12;
   s.pushes = {{6, 0.1, {0, 150, 0}}};
   const Outcome o = runScenario(model, s);
-  check(!o.fell && std::abs(o.mean_speed - 0.5) < 0.1, "the learned policy walks at 0.5 m/s through a shove", o.mean_speed);
+  check(!o.fell && std::abs(o.mean_speed - 0.5) < 0.1,
+        "the learned policy walks at 0.5 m/s through a shove", o.mean_speed);
 }
 }  // namespace
 

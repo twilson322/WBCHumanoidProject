@@ -10,17 +10,25 @@ constexpr double kGravity = 9.81;
 constexpr int kPreviewSteps = 4;
 constexpr double kSoleMargin = 0.012;
 
-Vector2d rotate(double yaw, const Vector2d& v) { return Eigen::Rotation2Dd(yaw) * v; }
-double sideSign(Side side) { return side == kLeft ? 1.0 : -1.0; }
+Vector2d rotate(double yaw, const Vector2d& v) {
+  return Eigen::Rotation2Dd(yaw) * v;
+}
+double sideSign(Side side) {
+  return side == kLeft ? 1.0 : -1.0;
+}
 
 // DCM at the start of a segment, given the DCM at its end.
 Vector2d dcmBefore(const ZmpSegment& zmp, const Vector2d& dcm_end, double omega) {
-  if (zmp.duration <= 1e-9) return dcm_end;
+  if (zmp.duration <= 1e-9) {
+    return dcm_end;
+  }
   const Vector2d lead = (zmp.end - zmp.start) / (zmp.duration * omega);
   return zmp.start + lead + std::exp(-omega * zmp.duration) * (dcm_end - zmp.end - lead);
 }
 
-double cross(const Vector2d& a, const Vector2d& b) { return a.x() * b.y() - a.y() * b.x(); }
+double cross(const Vector2d& a, const Vector2d& b) {
+  return a.x() * b.y() - a.y() * b.x();
+}
 
 std::vector<Vector2d> convexHull(std::vector<Vector2d> points) {
   std::sort(points.begin(), points.end(), [](const Vector2d& a, const Vector2d& b) {
@@ -29,12 +37,17 @@ std::vector<Vector2d> convexHull(std::vector<Vector2d> points) {
   std::vector<Vector2d> hull(2 * points.size());
   size_t count = 0;
   for (const auto& p : points) {
-    while (count >= 2 && cross(hull[count - 1] - hull[count - 2], p - hull[count - 2]) <= 0) --count;
+    while (count >= 2 && cross(hull[count - 1] - hull[count - 2], p - hull[count - 2]) <= 0) {
+      --count;
+    }
     hull[count++] = p;
   }
   const size_t lower = count + 1;
   for (size_t i = points.size() - 1; i-- > 0;) {
-    while (count >= lower && cross(hull[count - 1] - hull[count - 2], points[i] - hull[count - 2]) <= 0) --count;
+    while (count >= lower &&
+           cross(hull[count - 1] - hull[count - 2], points[i] - hull[count - 2]) <= 0) {
+      --count;
+    }
     hull[count++] = points[i];
   }
   hull.resize(count - 1);
@@ -44,22 +57,32 @@ std::vector<Vector2d> convexHull(std::vector<Vector2d> points) {
 
 Vector2d projectOntoFeet(const Vector2d& point, const std::vector<FootPose>& feet, double margin) {
   std::vector<Vector2d> corners;
-  for (const auto& foot : feet)
-    for (double sx : {-1.0, 1.0})
-      for (double sy : {-1.0, 1.0})
+  for (const auto& foot : feet) {
+    for (double sx : {-1.0, 1.0}) {
+      for (double sy : {-1.0, 1.0}) {
         corners.push_back(foot.position.head<2>() +
                           rotate(foot.yaw, {sx * (RobotModel::kSoleHalfLength - margin),
                                             sy * (RobotModel::kSoleHalfWidth - margin)}));
+      }
+    }
+  }
   const auto hull = convexHull(corners);
   bool inside = true;
   double best = std::numeric_limits<double>::infinity();
   Vector2d nearest = point;
   for (size_t i = 0; i < hull.size(); ++i) {
-    const Vector2d a = hull[i], edge = hull[(i + 1) % hull.size()] - a;
-    if (cross(edge, point - a) < 0) inside = false;
-    const Vector2d candidate = a + std::clamp((point - a).dot(edge) / edge.squaredNorm(), 0.0, 1.0) * edge;
+    const Vector2d a = hull[i];
+    const Vector2d edge = hull[(i + 1) % hull.size()] - a;
+    if (cross(edge, point - a) < 0) {
+      inside = false;
+    }
+    const Vector2d candidate =
+        a + std::clamp((point - a).dot(edge) / edge.squaredNorm(), 0.0, 1.0) * edge;
     const double distance = (candidate - point).squaredNorm();
-    if (distance < best) best = distance, nearest = candidate;
+    if (distance < best) {
+      best = distance;
+      nearest = candidate;
+    }
   }
   return inside ? point : nearest;
 }
@@ -77,24 +100,32 @@ void StepPlanner::reset(const FootPose& left, const FootPose& right) {
 
 // Moves a foothold off the edge of a stair and lays it on the ground there.
 FootPose StepPlanner::settle(FootPose foothold) const {
-  if (terrain_.level()) return foothold;
+  if (terrain_.level()) {
+    return foothold;
+  }
   const double reach = RobotModel::kSoleHalfLength * std::abs(std::cos(foothold.yaw)) +
-                       RobotModel::kSoleHalfWidth * std::abs(std::sin(foothold.yaw)) + gait_.edge_margin;
-  foothold.position.x() = terrain_.nearestFlatSpot(foothold.position.x() - map_offset_.x(), reach) + map_offset_.x();
+                       RobotModel::kSoleHalfWidth * std::abs(std::sin(foothold.yaw)) +
+                       gait_.edge_margin;
+  foothold.position.x() =
+      terrain_.nearestFlatSpot(foothold.position.x() - map_offset_.x(), reach) + map_offset_.x();
   foothold.position.z() = groundHeight(foothold.position.x());
   return foothold;
 }
 
-// The body rises onto a step while standing on it and sinks before stepping down, so the next foot can always reach.
+// The body rises onto a step while standing on it and sinks before stepping down, so the next foot
+// can always reach.
 void StepPlanner::trackGround(double dt, const std::array<FootPose, 2>& soles) {
   constexpr double kBandwidth = 10;  // rad/s
   double wanted = 0.5 * (soles[0].position.z() + soles[1].position.z());
   if (phase_ != Phase::kStand) {
     const double drop = std::max(support_.position.z() - target_.position.z(), 0.0);
-    const double sunk = phase_ == Phase::kSingleSupport ? std::clamp((swing_phase_ - gait_.sink_from) / 0.4, 0.0, 1.0) : 0;
+    const double sunk = phase_ == Phase::kSingleSupport
+                            ? std::clamp((swing_phase_ - gait_.sink_from) / 0.4, 0.0, 1.0)
+                            : 0;
     wanted = support_.position.z() - gait_.sink_share * sunk * drop;
   }
-  ground_acceleration_ = kBandwidth * kBandwidth * (wanted - ground_) - 2 * kBandwidth * ground_velocity_;
+  ground_acceleration_ =
+      kBandwidth * kBandwidth * (wanted - ground_) - 2 * kBandwidth * ground_velocity_;
   ground_velocity_ += dt * ground_acceleration_;
   ground_ += dt * ground_velocity_;
 }
@@ -105,16 +136,19 @@ FootPose StepPlanner::nominalNext(const FootPose& stance, Side stance_side) cons
   FootPose next;
   next.yaw = stance.yaw + command_.turn * period;
   // Sideways walking alternates a wide step and a narrow one, so the drift is added on both.
-  const Vector2d step(command_.forward * period, swing_sign * gait_.step_width + command_.sideways * period);
+  const Vector2d step(command_.forward * period,
+                      swing_sign * gait_.step_width + command_.sideways * period);
   next.position.head<2>() = stance.position.head<2>() + rotate(0.5 * (stance.yaw + next.yaw), step);
   next.position.z() = stance.position.z();
   return settle(next);
 }
 
-// Where the DCM should be when the swing foot lands, found by integrating backward through the steps that follow.
+// Where the DCM should be when the swing foot lands, found by integrating backward through the
+// steps that follow.
 Vector2d StepPlanner::dcmAtTouchdown(const FootPose& foothold) const {
   std::vector<ZmpSegment> segments;
-  FootPose from = support_, to = foothold;
+  FootPose from = support_;
+  FootPose to = foothold;
   Side side = other(stance_);
   for (int i = 0; i < kPreviewSteps; ++i) {
     segments.push_back({from.position.head<2>(), to.position.head<2>(), gait_.double_support});
@@ -124,7 +158,9 @@ Vector2d StepPlanner::dcmAtTouchdown(const FootPose& foothold) const {
     side = other(side);
   }
   Vector2d dcm = 0.5 * (from.position + to.position).head<2>();
-  for (auto it = segments.rbegin(); it != segments.rend(); ++it) dcm = dcmBefore(*it, dcm, omega_);
+  for (auto it = segments.rbegin(); it != segments.rend(); ++it) {
+    dcm = dcmBefore(*it, dcm, omega_);
+  }
   return dcm;
 }
 
@@ -135,8 +171,9 @@ Vector2d StepPlanner::dcmReference(const FootPose& foothold, Vector2d* zmp_now) 
     *zmp_now = support;
     return dcmBefore({support, support, swing_left_}, dcm, omega_);
   }
-  const Vector2d start = steps_since_stop_ == 0 ? Vector2d(0.5 * (previous_.position + support_.position).head<2>())
-                                                : Vector2d(previous_.position.head<2>());
+  const Vector2d start = steps_since_stop_ == 0
+                             ? Vector2d(0.5 * (previous_.position + support_.position).head<2>())
+                             : Vector2d(previous_.position.head<2>());
   const double share = std::min(transfer_time_ / transfer_duration_, 1.0);
   *zmp_now = start + share * (support - start);
   dcm = dcmBefore({support, support, single_support_}, dcm, omega_);
@@ -151,12 +188,15 @@ Vector2d StepPlanner::clampToReach(const Vector2d& foothold) const {
   return support_.position.head<2>() + rotate(support_.yaw, step);
 }
 
-// Picks where and when the swing foot lands. An error in the DCM grows as e^(w t) until touchdown, so for each landing
-// time this predicts the foothold that would absorb it, less what the ankles can remove meanwhile. The best landing is
-// within reach, close to the nominal foothold and close to the nominal rhythm, in that order.
-void StepPlanner::chooseLanding(const FootPose& nominal, const Vector2d& dcm, const Vector2d& swing_foot) {
+// Picks where and when the swing foot lands. An error in the DCM grows as e^(w t) until touchdown,
+// so for each landing time this predicts the foothold that would absorb it, less what the ankles
+// can remove meanwhile. The best landing is within reach, close to the nominal foothold and close
+// to the nominal rhythm, in that order.
+void StepPlanner::chooseLanding(const FootPose& nominal, const Vector2d& dcm,
+                                const Vector2d& swing_foot) {
   constexpr int kCandidates = 15;
-  constexpr double kMissWeight = 100, kShiftWeight = 1;
+  constexpr double kMissWeight = 100;
+  constexpr double kShiftWeight = 1;
   const Vector2d pivot = rotate(heading_, {pivot_, 0});
   const Vector2d support = support_.position.head<2>() + pivot;
   const Vector2d wanted = dcmAtTouchdown(nominal) + pivot;
@@ -175,8 +215,11 @@ void StepPlanner::chooseLanding(const FootPose& nominal, const Vector2d& dcm, co
     landing.position.head<2>() = clampToReach(ideal);
     landing = settle(landing);
     const Vector2d reachable = landing.position.head<2>();
-    const double needed = std::min(gait_.swing_agility * std::sqrt((reachable - swing_foot).norm()), relaxed);
-    if (left < needed && i > 0) continue;
+    const double needed =
+        std::min(gait_.swing_agility * std::sqrt((reachable - swing_foot).norm()), relaxed);
+    if (left < needed && i > 0) {
+      continue;
+    }
     const double cost = kMissWeight * (ideal - reachable).squaredNorm() +
                         kShiftWeight * (reachable - nominal.position.head<2>()).squaredNorm() +
                         gait_.rhythm_weight * (relaxed - left) * (relaxed - left);
@@ -188,24 +231,27 @@ void StepPlanner::chooseLanding(const FootPose& nominal, const Vector2d& dcm, co
   }
 }
 
-// The planned pendulum pivots about the ZMP. The robot's swinging legs, an unexpected load or a slope move that pivot,
-// and planning about the wrong one costs speed on every step. Over one step, the velocity gained tells where the pivot
-// was: dv = w^2 (com - pivot) dt.
+// The planned pendulum pivots about the ZMP. The robot's swinging legs, an unexpected load or a
+// slope move that pivot, and planning about the wrong one costs speed on every step. Over one step,
+// the velocity gained tells where the pivot was: dv = w^2 (com - pivot) dt.
 void StepPlanner::learnPivot(const Vector2d& com_velocity) {
-  constexpr double kMaxPivot = 0.09, kDisturbed = 0.12;  // m
+  constexpr double kMaxPivot = 0.09;
+  constexpr double kDisturbed = 0.12;  // m
   if (steps_since_stop_ > 1) {
     const Vector2d gained = (com_velocity - entry_velocity_) / (omega_ * omega_);
     const double seen = rotate(-heading_, (lever_sum_ - gained) / step_time_).x();
     // Larger readings are pushes, which the footholds answer instead.
-    if (std::abs(seen - pivot_) < kDisturbed)
+    if (std::abs(seen - pivot_) < kDisturbed) {
       pivot_ = std::clamp(pivot_ + gait_.pivot_gain * (seen - pivot_), -kMaxPivot, kMaxPivot);
+    }
   }
   entry_velocity_ = com_velocity;
   lever_sum_.setZero();
   step_time_ = 0;
 }
 
-void StepPlanner::beginStep(Side stance_side, const std::array<FootPose, 2>& soles, const Vector2d& dcm) {
+void StepPlanner::beginStep(Side stance_side, const std::array<FootPose, 2>& soles,
+                            const Vector2d& dcm) {
   stance_ = stance_side;
   support_ = soles[stance_side];
   previous_ = soles[other(stance_side)];
@@ -219,18 +265,23 @@ void StepPlanner::beginStep(Side stance_side, const std::array<FootPose, 2>& sol
   if (steps_since_stop_ > 0) {
     // After a push, shift weight sooner: about 5 cm of error calls for the quickest transfer.
     Vector2d unused;
-    const double urgency = std::clamp((dcm - dcmReference(target_, &unused) - rotate(heading_, {pivot_, 0})).norm() / 0.05 - 0.6, 0.0, 1.0);
+    const double urgency = std::clamp(
+        (dcm - dcmReference(target_, &unused) - rotate(heading_, {pivot_, 0})).norm() / 0.05 - 0.6,
+        0.0, 1.0);
     transfer_duration_ += urgency * (gait_.quickest_transfer - gait_.double_support);
   }
 }
 
-PlannerOutput StepPlanner::update(double dt, const Vector2d& com, const Vector2d& com_velocity, double com_height,
-                                  const std::array<FootPose, 2>& soles, const std::array<bool, 2>& sole_loaded) {
+PlannerOutput StepPlanner::update(double dt, const Vector2d& com, const Vector2d& com_velocity,
+                                  double com_height, const std::array<FootPose, 2>& soles,
+                                  const std::array<bool, 2>& sole_loaded) {
   omega_ = std::sqrt(kGravity / std::max(com_height, 0.5));
   PlannerOutput out;
   out.dcm = com + com_velocity / omega_;
   const double period = gait_.double_support + single_support_;
-  if (terrain_.level()) map_offset_.z() = support_.position.z();
+  if (terrain_.level()) {
+    map_offset_.z() = support_.position.z();
+  }
 
   if (phase_ == Phase::kStand && walk_requested_) {
     steps_since_stop_ = 0;
@@ -253,8 +304,9 @@ PlannerOutput StepPlanner::update(double dt, const Vector2d& com, const Vector2d
     }
     const Side landing = other(stance_);
     const double height = soles[landing].position.z() - groundHeight(soles[landing].position.x());
-    const bool landed = swing_phase_ > 0.5 && sole_loaded[landing] &&
-                        (height < 0.5 * gait_.clearance || (!terrain_.level() && swing_overtime_ > 0.02));
+    const bool landed =
+        swing_phase_ > 0.5 && sole_loaded[landing] &&
+        (height < 0.5 * gait_.clearance || (!terrain_.level() && swing_overtime_ > 0.02));
     if (landed || swing_overtime_ > 0.3) {
       ++steps_;
       ++steps_since_stop_;

@@ -49,32 +49,39 @@ Terrain courseOf(int ground) {
   Terrain course;
   double at = 2.2;
   for (int i = 0; ground != kFlat && i < kRepeats; ++i) {
-    course.then(ground == kStairs ? Terrain::stairs(at, kRise, kTread, 5, 1.2) : Terrain::ramp(at, kSlope, 2.6, 1.2));
+    course.then(ground == kStairs ? Terrain::stairs(at, kRise, kTread, 5, 1.2)
+                                  : Terrain::ramp(at, kSlope, 2.6, 1.2));
     at = course.end() + kFlatBetween;
   }
   return course;
 }
 
-// On stairs and ramps the robot has to stay on a path 3 m wide, so it steers itself back to the middle.
+// On stairs and ramps the robot has to stay on a path 3 m wide, so it steers itself back to the
+// middle.
 VelocityCommand steer(const VelocityCommand& wanted, const RobotState& state) {
-  if (live.terrain.level()) return wanted;
-  const double yaw = std::atan2(2 * (state.q[3] * state.q[6] + state.q[4] * state.q[5]), 1 - 2 * (state.q[5] * state.q[5] + state.q[6] * state.q[6]));
+  if (live.terrain.level())
+    return wanted;
+  const double yaw = std::atan2(2 * (state.q[3] * state.q[6] + state.q[4] * state.q[5]),
+                                1 - 2 * (state.q[5] * state.q[5] + state.q[6] * state.q[6]));
   const double sideways = state.q[1] - live.map_offset.y();
   return {wanted.forward, 0, std::clamp(-1.2 * yaw - 0.5 * sideways, -0.3, 0.3)};
 }
 
 void writeTelemetry(const RobotState& truth) {
-  const mjData* d = live.plant->data();
+  const mjData* data = live.plant->data();
   for (int body = 0; body < model->nbody; ++body) {
     const int at = world_body[body];
-    for (int i = 0; i < 3; ++i) body_poses[7 * body + i] = float(d->xpos[3 * at + i]);
-    for (int i = 0; i < 4; ++i) body_poses[7 * body + 3 + i] = float(d->xquat[4 * at + i]);
+    for (int i = 0; i < 3; ++i)
+      body_poses[7 * body + i] = float(data->xpos[3 * at + i]);
+    for (int i = 0; i < 4; ++i)
+      body_poses[7 * body + 3 + i] = float(data->xquat[4 * at + i]);
   }
   const PlannerOutput& plan = live.controller->plan();
   const RobotModel& robot = live.controller->robot();
   // The page draws the plan in the true world, so the estimate's drift is taken out here.
   const Vector2d drift = (truth.q.head<3>() - robot.data()->qpos[0] * Vector3d::UnitX() -
-                          robot.data()->qpos[1] * Vector3d::UnitY()).head<2>();
+                          robot.data()->qpos[1] * Vector3d::UnitY())
+                             .head<2>();
   float* out = telemetry;
   const auto put = [&](double value) { *out++ = float(value); };
   put(live.plant->time());
@@ -112,8 +119,11 @@ void writeTelemetry(const RobotState& truth) {
   put(live.weighed);
   put(box_geom[0] >= 0);
   for (int axis = 0; axis < 3; ++axis)
-    put(box_geom[0] < 0 ? 0 : 0.5 * (d->geom_xpos[3 * box_geom[0] + axis] + d->geom_xpos[3 * box_geom[1] + axis]));
-  for (int i = 0; i < 4; ++i) put(box_geom[0] < 0 ? 0 : d->xquat[4 * world->geom_bodyid[box_geom[0]] + i]);
+    put(box_geom[0] < 0 ? 0
+                        : 0.5 * (data->geom_xpos[3 * box_geom[0] + axis] +
+                                 data->geom_xpos[3 * box_geom[1] + axis]));
+  for (int i = 0; i < 4; ++i)
+    put(box_geom[0] < 0 ? 0 : data->xquat[4 * world->geom_bodyid[box_geom[0]] + i]);
 }
 }  // namespace
 
@@ -122,7 +132,9 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE int live_load(const char* path) {
   char error[500];
   model = mj_loadXML(path, nullptr, error, sizeof error);
-  if (!model) return std::fprintf(stderr, "%s\n", error), 0;
+  if (!model)
+    return std::fprintf(stderr, "%s\n", error);
+  0;
   robot_file = path;
   body_poses.resize(7 * model->nbody);
   return model->nbody;
@@ -137,17 +149,24 @@ EMSCRIPTEN_KEEPALIVE int live_load_policy(const char* path) {
   }
 }
 
-EMSCRIPTEN_KEEPALIVE const float* live_strips() { return strips.data(); }
-EMSCRIPTEN_KEEPALIVE int live_strip_count() { return int(strips.size() / 4); }
+EMSCRIPTEN_KEEPALIVE const float* live_strips() {
+  return strips.data();
+}
+EMSCRIPTEN_KEEPALIVE int live_strip_count() {
+  return int(strips.size() / 4);
+}
 
-EMSCRIPTEN_KEEPALIVE void live_reset(double payload, double floor_friction, int seed, int ground, double box, int learned) {
+EMSCRIPTEN_KEEPALIVE void live_reset(double payload, double floor_friction, int seed, int ground,
+                                     double box, int learned) {
   live = {};
   live.terrain = courseOf(ground);
   strips.clear();
   for (const auto& strip : live.terrain.strips())
-    for (const double value : {strip.from, strip.to, strip.height, strip.slope}) strips.push_back(float(value));
+    for (const double value : {strip.from, strip.to, strip.height, strip.slope})
+      strips.push_back(float(value));
   char error[500];
-  if (world) mj_deleteModel(world);
+  if (world)
+    mj_deleteModel(world);
   world = loadWorld(robot_file.c_str(), live.terrain, {box}, error, sizeof error);
   if (!world) {
     std::fprintf(stderr, "%s\n", error);
@@ -176,8 +195,9 @@ EMSCRIPTEN_KEEPALIVE void live_reset(double payload, double floor_friction, int 
     live.controller->holdBox();
     live.monitor->ignoreArms(live.controller->robot());
   }
-  if (learned) live.learned = std::make_unique<LearnedWalker>(live.controller->robot(), policy.reference);
-  live.plant->place(live.learned ? live.learned->startingPose()
+  if (learned)
+    live.learned = std::make_unique<LearnedWalker>(live.controller->robot(), policy.reference);
+  live.plant->place(live.learned     ? live.learned->startingPose()
                     : live.holds_box ? WalkingController::carryingPose(live.controller->robot())
                                      : WalkingController::standingPose(live.controller->robot()));
   live.estimator->initialize(live.plant->truth().q);
@@ -194,12 +214,24 @@ EMSCRIPTEN_KEEPALIVE void live_push(double x, double y, double seconds) {
   live.push_until = live.plant->time() + seconds;
 }
 
-EMSCRIPTEN_KEEPALIVE void live_weaken(int joint, double strength) { live.plant->weakenMotor(joint, strength); }
-EMSCRIPTEN_KEEPALIVE void live_respond(int respond) { live.respond = respond; }
-EMSCRIPTEN_KEEPALIVE const char* live_joint_name(int joint) { return mj_id2name(model, mjOBJ_ACTUATOR, joint); }
-EMSCRIPTEN_KEEPALIVE const char* live_body_name(int body) { return mj_id2name(model, mjOBJ_BODY, body); }
-EMSCRIPTEN_KEEPALIVE const float* live_poses() { return body_poses.data(); }
-EMSCRIPTEN_KEEPALIVE const float* live_telemetry() { return telemetry; }
+EMSCRIPTEN_KEEPALIVE void live_weaken(int joint, double strength) {
+  live.plant->weakenMotor(joint, strength);
+}
+EMSCRIPTEN_KEEPALIVE void live_respond(int respond) {
+  live.respond = respond;
+}
+EMSCRIPTEN_KEEPALIVE const char* live_joint_name(int joint) {
+  return mj_id2name(model, mjOBJ_ACTUATOR, joint);
+}
+EMSCRIPTEN_KEEPALIVE const char* live_body_name(int body) {
+  return mj_id2name(model, mjOBJ_BODY, body);
+}
+EMSCRIPTEN_KEEPALIVE const float* live_poses() {
+  return body_poses.data();
+}
+EMSCRIPTEN_KEEPALIVE const float* live_telemetry() {
+  return telemetry;
+}
 
 EMSCRIPTEN_KEEPALIVE void live_step(int ticks) {
   constexpr double kAcceleration = 0.35;  // m/s^2 at which the commanded speed changes
@@ -210,20 +242,26 @@ EMSCRIPTEN_KEEPALIVE void live_step(int ticks) {
     const double t = live.plant->time();
     if (live.fell_at >= 0 || live.plant->fallen()) {
       // The motors let go, so the robot folds up on the floor.
-      if (live.fell_at < 0) live.fell_at = t;
-      if (t - live.fell_at > kCollapseSeconds) break;
+      if (live.fell_at < 0)
+        live.fell_at = t;
+      if (t - live.fell_at > kCollapseSeconds)
+        break;
       live.torque *= 0.99;
       live.plant->push(Vector3d::Zero());
-      for (int i = 0; i < 2; ++i) live.plant->step(live.torque);
+      for (int i = 0; i < 2; ++i)
+        live.plant->step(live.torque);
       continue;
     }
-    if (t >= live.push_until) live.push.setZero();
+    if (t >= live.push_until)
+      live.push.setZero();
     live.plant->push(live.push);
     const SensorReading reading = live.plant->sense();
     const RobotState& state = live.estimator->update(kControlPeriod, reading);
     const bool weighing = live.holds_box && t < kBoxStanding;
     if (!live.terrain.level())
-      live.controller->setMapOffset(live.map_offset = live.map.update(kControlPeriod, state.q.head<3>() - live.plant->truth().q.head<3>()));
+      live.controller->setMapOffset(
+          live.map_offset =
+              live.map.update(kControlPeriod, state.q.head<3>() - live.plant->truth().q.head<3>()));
     if (live.scale.update(kControlPeriod, weighing, live.controller->robot(), state))
       live.controller->setCarriedMass(live.weighed = live.scale.reading());
     approach(live.speed_scale, live.respond ? supervisedSpeedScale(live.monitor->faults()) : 1, 1);
@@ -237,14 +275,19 @@ EMSCRIPTEN_KEEPALIVE void live_step(int ticks) {
     if (live.learned) {
       live.learned->setCommand(command);
       live.torque = live.learned->update(kControlPeriod, state, policy);
-      for (int i = 0; i < 2; ++i) live.plant->step(live.torque);
+      for (int i = 0; i < 2; ++i)
+        live.plant->step(live.torque);
       continue;
     }
     live.torque = live.controller->update(kControlPeriod, state);
-    if (!weighing) live.monitor->update(kControlPeriod, t, live.controller->robot(), state.v, previous_torque, reading);
+    if (!weighing)
+      live.monitor->update(kControlPeriod, t, live.controller->robot(), state.v, previous_torque,
+                           reading);
     if (live.respond)
-      for (const auto& fault : live.monitor->faults()) live.controller->setMotorStrength(fault.joint, fault.strength);
-    for (int i = 0; i < 2; ++i) live.plant->step(live.torque);
+      for (const auto& fault : live.monitor->faults())
+        live.controller->setMotorStrength(fault.joint, fault.strength);
+    for (int i = 0; i < 2; ++i)
+      live.plant->step(live.torque);
   }
   writeTelemetry(live.plant->truth());
 }

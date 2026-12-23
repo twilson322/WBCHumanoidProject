@@ -1,9 +1,11 @@
 """Builds the walking plant from Apptronik's published Apollo model (Apache 2.0, MuJoCo Menagerie).
 
-The published model drives every joint with a stiff position servo, whose derivative gain is stored as joint damping.
-This version replaces the servos with torque motors that keep the published torque limits, joint friction and rotor
-inertia, drops the visual meshes, lowers the floor friction from 2.0 to 0.8 and adds the sensors the controller reads.
+The published model drives every joint with a stiff position servo, whose derivative gain is stored
+as joint damping. This version replaces the servos with torque motors that keep the published torque
+limits, joint friction and rotor inertia, drops the visual meshes, lowers the floor friction from
+2.0 to 0.8 and adds the sensors the controller reads.
 """
+
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -35,8 +37,14 @@ for joint in root.find("worldbody").iter("joint"):
 actuator = root.find("actuator")
 for servo in list(actuator):
     actuator.remove(servo)
-    ET.SubElement(actuator, "motor", name=servo.get("name"), joint=servo.get("joint"),
-                  ctrlrange=servo.get("forcerange"), ctrllimited="true")
+    ET.SubElement(
+        actuator,
+        "motor",
+        name=servo.get("name"),
+        joint=servo.get("joint"),
+        ctrlrange=servo.get("forcerange"),
+        ctrllimited="true",
+    )
 
 for body in root.find("worldbody").iter("body"):
     for side in "lr":
@@ -49,10 +57,29 @@ world = root.find("worldbody")
 ET.SubElement(world, "geom", name="floor", type="plane", size="0 0 0.05")
 contact = ET.SubElement(root, "contact")
 for side in "lr":
-    ET.SubElement(contact, "pair", geom1=f"collision_{side}_sole", geom2="floor", condim="4", solref="0.008 1",
-                  friction=f"{FLOOR_FRICTION} {FLOOR_FRICTION} 0.01 0.0001 0.0001")
-ET.SubElement(contact, "pair", geom1="collision_capsule_body_l_thigh", geom2="collision_capsule_body_r_thigh", condim="1")
-ET.SubElement(contact, "pair", geom1="collision_capsule_body_l_shin", geom2="collision_capsule_body_r_shin", condim="1")
+    ET.SubElement(
+        contact,
+        "pair",
+        geom1=f"collision_{side}_sole",
+        geom2="floor",
+        condim="4",
+        solref="0.008 1",
+        friction=f"{FLOOR_FRICTION} {FLOOR_FRICTION} 0.01 0.0001 0.0001",
+    )
+ET.SubElement(
+    contact,
+    "pair",
+    geom1="collision_capsule_body_l_thigh",
+    geom2="collision_capsule_body_r_thigh",
+    condim="1",
+)
+ET.SubElement(
+    contact,
+    "pair",
+    geom1="collision_capsule_body_l_shin",
+    geom2="collision_capsule_body_r_shin",
+    condim="1",
+)
 for part in ("collision_cylinder_torso", "collision_capsule_body_pelvis"):
     ET.SubElement(contact, "pair", geom1=part, geom2="floor", condim="3")
 

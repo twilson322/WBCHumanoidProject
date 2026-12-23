@@ -3,7 +3,9 @@
 
 #include "humanoid/robot_model.hpp"
 
-namespace eiquadprog::solvers { class EiquadprogFast; }
+namespace eiquadprog::solvers {
+class EiquadprogFast;
+}
 
 namespace humanoid {
 
@@ -20,23 +22,25 @@ struct WholeBodyTask {
 struct WholeBodySolution {
   bool ok = false;
   VectorXd acceleration, torque;
-  std::array<Eigen::Matrix<double, 6, 1>, 2> sole_wrench;  // force then moment about the sole center, world axes
+  std::array<Eigen::Matrix<double, 6, 1>, 2>
+      sole_wrench;  // force then moment about the sole center, world axes
   int iterations = 0;
 };
 
 struct WholeBodyWeights {
-  double com = 300, com_height = 8, pelvis = 3, pelvis_yaw = 0.3, swing_linear = 5, swing_height = 22.5, swing_angular = 2, contact = 2000;
+  double com = 300, com_height = 8, pelvis = 3, pelvis_yaw = 0.3, swing_linear = 5,
+         swing_height = 22.5, swing_angular = 2, contact = 2000;
   double legs = 0.02, waist = 0.225, arms = 0.5, force = 2e-5;
 };
 
-// Finds the joint accelerations and contact forces that best satisfy every task at once, subject to the equations
-// of motion, friction, and the torque each motor can deliver.
+// Finds the joint accelerations and contact forces that best satisfy every task at once, subject to
+// the equations of motion, friction, and the torque each motor can deliver.
 class WholeBodyQp {
  public:
   explicit WholeBodyQp(const RobotModel& robot);
   ~WholeBodyQp();
-  const WholeBodySolution& solve(const RobotModel& robot, const VectorXd& joint_velocity, const VectorXd& joint_position,
-                                 const WholeBodyTask& task);
+  const WholeBodySolution& solve(const RobotModel& robot, const VectorXd& joint_velocity,
+                                 const VectorXd& joint_position, const WholeBodyTask& task);
   WholeBodyWeights weights;
   void applyPostureWeights(const RobotModel& robot);
 

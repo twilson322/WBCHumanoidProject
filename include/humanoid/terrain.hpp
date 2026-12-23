@@ -9,7 +9,7 @@ namespace humanoid {
 class Terrain {
  public:
   struct Strip {
-    double from, to;      // m along x
+    double from, to;       // m along x
     double height, slope;  // m at `from`, and rise per meter
     double heightAt(double x) const { return height + slope * (x - from); }
   };
@@ -34,11 +34,15 @@ class Terrain {
   std::vector<Strip> strips_;
 };
 
-struct BoxLoad { double mass = 0; };
+struct BoxLoad {
+  double mass = 0;
+};
 
 constexpr double kBoxDepth = 0.30, kBoxWidth = 0.32, kBoxHeight = 0.25;  // m
 
-// The published robot standing on `terrain`, holding a box between its hands when its mass is above zero.
-mjModel* loadWorld(const char* robot_file, const Terrain& terrain, const BoxLoad& box, char* error, int error_size);
+// The published robot standing on `terrain`, holding a box between its hands when its mass is above
+// zero.
+mjModel* loadWorld(const char* robot_file, const Terrain& terrain, const BoxLoad& box, char* error,
+                   int error_size);
 
 }  // namespace humanoid

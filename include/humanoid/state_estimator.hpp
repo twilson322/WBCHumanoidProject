@@ -8,12 +8,13 @@ struct SensorReading {
   Vector3d gyro = Vector3d::Zero();           // rad/s, IMU axes
   Vector3d accelerometer = Vector3d::Zero();  // m/s^2, IMU axes
   VectorXd joint_position, joint_velocity;
-  std::array<Eigen::Matrix<double, 6, 1>, 2> foot_wrench;  // what the leg applies to the foot at the ankle: force, moment
+  std::array<Eigen::Matrix<double, 6, 1>, 2>
+      foot_wrench;  // what the leg applies to the foot at the ankle: force, moment
 };
 
-// Error-state Kalman filter for the pose and velocity of the IMU, its biases and the position of each planted foot.
-// The IMU predicts at every tick. A foot that carries load is assumed not to move, so the leg's joint angles then
-// measure where the body is.
+// Error-state Kalman filter for the pose and velocity of the IMU, its biases and the position of
+// each planted foot. The IMU predicts at every tick. A foot that carries load is assumed not to
+// move, so the leg's joint angles then measure where the body is.
 class StateEstimator {
  public:
   explicit StateEstimator(const mjModel* nominal);
@@ -25,8 +26,16 @@ class StateEstimator {
   const Vector3d& gyroBias() const { return gyro_bias_; }
 
  private:
-  static constexpr int kStates = 21;  // position, velocity, attitude, accelerometer bias, gyro bias, two feet
-  enum Block { kPosition = 0, kVelocity = 3, kAttitude = 6, kAccelBias = 9, kGyroBias = 12, kFeet = 15 };
+  static constexpr int kStates =
+      21;  // position, velocity, attitude, accelerometer bias, gyro bias, two feet
+  enum Block {
+    kPosition = 0,
+    kVelocity = 3,
+    kAttitude = 6,
+    kAccelBias = 9,
+    kGyroBias = 12,
+    kFeet = 15
+  };
   using Covariance = Eigen::Matrix<double, kStates, kStates>;
 
   void computeKinematics(const SensorReading& reading);
@@ -35,8 +44,12 @@ class StateEstimator {
   void correct(int side, double confidence);
   void writeBaseState(const SensorReading& reading);
 
-  struct ModelDeleter { void operator()(mjModel* m) const { mj_deleteModel(m); } };
-  struct DataDeleter { void operator()(mjData* d) const { mj_deleteData(d); } };
+  struct ModelDeleter {
+    void operator()(mjModel* m) const { mj_deleteModel(m); }
+  };
+  struct DataDeleter {
+    void operator()(mjData* d) const { mj_deleteData(d); }
+  };
   std::unique_ptr<mjModel, ModelDeleter> model_;
   std::unique_ptr<mjData, DataDeleter> data_;
   int imu_site_ = 0, imu_body_ = 0;
