@@ -71,6 +71,16 @@ void Plant::place(const VectorXd& q) {
   mj_forward(model, data);
 }
 
+void Plant::carry(const VectorXd& q) {
+  mjData* data = data_.get();
+  mju_copy(data->qpos, q.data(), model_->nq);
+  mju_zero(data->qvel, model_->nv);
+  mju_zero(data->qacc_warmstart, model_->nv);
+  torque_.setZero();
+  mj_forward(model_.get(), data);
+  data->time += timestep();
+}
+
 void Plant::step(const VectorXd& torque_command) {
   mjData* data = data_.get();
   const double blend = 1 - std::exp(-timestep() / options_.motor_lag);

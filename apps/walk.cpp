@@ -53,6 +53,8 @@ bool readOptions(int argc, char** argv, Run& run) {
     } else if (is("--policy") && argument + 1 < argc) {
       run.policy = Policy::load(argv[++argument]);
       run.scenario.policy = &run.policy;
+    } else if (is("--network") && argument + 1 < argc) {
+      run.scenario.network = argv[++argument];
     } else if (is("--unweighed")) {
       run.scenario.weighs_box = false;
     } else if (is("--exact-state")) {

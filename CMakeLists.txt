@@ -20,7 +20,7 @@ target_include_directories(humanoid SYSTEM PRIVATE third_party)
 target_link_libraries(humanoid PUBLIC Eigen3::Eigen Threads::Threads ${MUJOCO_LIBRARY})
 target_compile_options(humanoid PUBLIC -O3 -march=native PRIVATE -Wall -Wextra)
 
-foreach(app walk tune study train)
+foreach(app walk tune study train imitate)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} humanoid)
 endforeach()

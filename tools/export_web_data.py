@@ -313,6 +313,44 @@ def rival_study(own, learned):
     return (numbers, chart)
 
 
+def course_study(runs):
+    """Falls on the page's courses, for the optimizer and for both networks."""
+    walkers = {"optimizer": "My program", "taught": "Learned from it", "alone": "Learned alone"}
+    names = {
+        ("flat", False): "Flat ground",
+        ("flat", True): "Flat ground, shoved",
+        ("ramps", False): "Ramps",
+        ("ramps", True): "Ramps, shoved",
+        ("stairs", False): "Stairs",
+        ("stairs", True): "Stairs, shoved",
+    }
+    falls = {(run["ground"], run["shoved"], run["walker"]): run["falls"] for run in runs}
+    walks = runs[0]["walks"]
+    calm = sum(falls[ground, False, "taught"] for ground in ("flat", "ramps", "stairs"))
+    require(calm == 0, "the taught network now falls without a shove")
+    require(
+        falls["stairs", False, "alone"] == falls["ramps", False, "alone"] == walks,
+        "the network that learned alone now climbs",
+    )
+    chart = {
+        "walkers": list(walkers.values()),
+        "rows": [
+            [name, *[f"{falls[(*key, walker)]} of {walks} fell" for walker in walkers]]
+            for key, name in names.items()
+        ],
+    }
+    shoved = {
+        walker: sum(falls[ground, True, walker] for ground in ("flat", "ramps", "stairs"))
+        for walker in walkers
+    }
+    numbers = {
+        "calmWalks": str(3 * walks),
+        "taughtShoved": str(shoved["taught"]),
+        "ownShoved": str(shoved["optimizer"]),
+    }
+    return (numbers, chart)
+
+
 def filled(value, numbers):
     if isinstance(value, str):
         return value.format(**numbers)
@@ -344,6 +382,7 @@ def main(page_folder, projects_path):
     stair_numbers, stairs = stair_study(load("stairs"))
     box_numbers, boxes = box_study(load("boxes"))
     rival_numbers, rivals = rival_study(own, learned)
+    course_numbers, courses = course_study(load("courses"))
     numbers = {
         **speed_numbers,
         **push_numbers,
@@ -352,6 +391,7 @@ def main(page_folder, projects_path):
         **stair_numbers,
         **box_numbers,
         **rival_numbers,
+        **course_numbers,
         "tickMean": f"{timing['mean']:.2f}",
         "trainingHours": f"{training['hours']:g}",
         "trainingSteps": f"{training['steps_million']:g}",
@@ -371,6 +411,7 @@ def main(page_folder, projects_path):
         "stairs": stairs,
         "boxes": boxes,
         "rivals": rivals,
+        "courses": courses,
         "random": [
             {
                 "payload": round(run["payload"], 1),

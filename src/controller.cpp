@@ -175,7 +175,9 @@ const VectorXd& WalkingController::update(double dt, const RobotState& state) {
   joints_ = state.q.tail(robot_.nu());
   joint_rates_ = state.v.tail(robot_.nu());
   updatePlan(state);
-  solution_ = &qp_.solve(robot_, joint_rates_, joints_, wholeBodyTask(state));
+  task_ = wholeBodyTask(state);
+  solution_ =
+      network_ ? &network_->solve(robot_, task_) : &qp_.solve(robot_, joint_rates_, joints_, task_);
   updatePlannedMotion();
   torque_ = motorTorque();
   return torque_;
@@ -216,7 +218,7 @@ double WalkingController::groundHeight(const std::array<FootPose, 2>& soles) con
   return 0.5 * (soles[kLeft].position.z() + soles[kRight].position.z());
 }
 
-WholeBodyTask WalkingController::wholeBodyTask(const RobotState& state) {
+WholeBodyTask WalkingController::wholeBodyTask(const RobotState& state) const {
   constexpr int kPelvis = 1;
   WholeBodyTask task;
   task.in_contact = plan_.in_contact;

@@ -23,6 +23,8 @@ class Plant {
   Plant(const mjModel* nominal, const PlantOptions& options);
 
   void place(const VectorXd& q);
+  // Keeps the robot in a pose for one step, as if someone carried it.
+  void carry(const VectorXd& q);
   void step(const VectorXd& torque_command);
   void push(const Vector3d& force) { push_ = force; }
   void weakenMotor(int joint, double strength) { strength_[joint] = strength; }

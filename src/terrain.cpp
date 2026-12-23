@@ -176,7 +176,7 @@ double Terrain::highestBetween(double a, double b) const {
   return highest;
 }
 
-double Terrain::nearestFlatSpot(double x, double half_length) const {
+double Terrain::nearestFlatSpot(double x, double half_length, bool level_only) const {
   if (strips_.empty()) {
     return x;
   }
@@ -197,7 +197,9 @@ double Terrain::nearestFlatSpot(double x, double half_length) const {
     if (strip.from > level_from) {
       offer(level_from, strip.from);
     }
-    offer(strip.from, strip.to);
+    if (!level_only || strip.slope == 0) {
+      offer(strip.from, strip.to);
+    }
     level_from = strip.to;
   }
   offer(level_from, level_from + kPlateau);

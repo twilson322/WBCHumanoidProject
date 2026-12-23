@@ -246,6 +246,23 @@ void learnedPolicyWalksOnTheSamePlant(const mjModel* model) {
   check(!o.fell && std::abs(o.mean_speed - 0.5) < 0.1,
         "the learned policy walks at 0.5 m/s through a shove", o.mean_speed);
 }
+
+void taughtNetworkClimbsStairs(const mjModel* model) {
+  const Terrain terrain = Terrain::stairs(2.2, 0.17, 0.29, 5, 1.2);
+  char error[500];
+  mjModel* world = loadWorld("model/apollo.xml", terrain, {0}, error, sizeof error);
+  Scenario s;
+  s.world = world;
+  s.plant.terrain = terrain;
+  s.network = "policy/whole_body.bin";
+  s.keeps_to_middle = true;
+  s.command.forward = 0.5;
+  s.duration = 18;
+  const Outcome o = runScenario(model, s);
+  check(!o.fell && o.furthest > terrain.end(), "the taught network climbs over a staircase",
+        o.furthest);
+  mj_deleteModel(world);
+}
 }  // namespace
 
 int main() {
@@ -262,6 +279,7 @@ int main() {
   climbsWithAWeighedBox(model);
   networkGradientMatchesFiniteDifferences();
   learnedPolicyWalksOnTheSamePlant(model);
+  taughtNetworkClimbsStairs(model);
   mj_deleteModel(model);
   std::printf(failures ? "%d failed\n" : "all passed\n", failures);
   return failures != 0;

@@ -1,6 +1,7 @@
 #pragma once
 #include "humanoid/robot_model.hpp"
 #include "humanoid/step_planner.hpp"
+#include "humanoid/whole_body_network.hpp"
 #include "humanoid/whole_body_qp.hpp"
 
 namespace humanoid {
@@ -28,12 +29,16 @@ class WalkingController {
   // Tells the controller how heavy the box in its hands is.
   void setCarriedMass(double mass) { robot_.carry(mass); }
 
+  // Lets a trained network find the torques in place of the optimizer.
+  void useNetwork(std::unique_ptr<WholeBodyNetwork> network) { network_ = std::move(network); }
+
   static VectorXd standingPose(const RobotModel& robot);
   static VectorXd carryingPose(const RobotModel& robot);
   const RobotModel& robot() const { return robot_; }
   StepPlanner& planner() { return planner_; }
   const StepPlanner& planner() const { return planner_; }
   const PlannerOutput& plan() const { return plan_; }
+  const WholeBodyTask& task() const { return task_; }
   const WholeBodySolution& solution() const { return *solution_; }
   WholeBodyQp& qp() { return qp_; }
   int failedSolves() const { return failed_solves_; }
@@ -47,7 +52,7 @@ class WalkingController {
 
   void updatePlan(const RobotState& state);
   double groundHeight(const std::array<FootPose, 2>& soles) const;
-  WholeBodyTask wholeBodyTask(const RobotState& state);
+  WholeBodyTask wholeBodyTask(const RobotState& state) const;
   void updatePlannedMotion();
   VectorXd motorTorque() const;
   SwingPath horizontalSwing() const;
@@ -58,6 +63,8 @@ class WalkingController {
   RobotModel robot_;
   StepPlanner planner_;
   WholeBodyQp qp_;
+  std::unique_ptr<WholeBodyNetwork> network_;
+  WholeBodyTask task_;
   PlannerOutput plan_;
   const WholeBodySolution* solution_ = nullptr;
   VectorXd standing_, torque_, torque_limit_, strength_, friction_, planned_velocity_,

@@ -1,0 +1,20 @@
+[
+  {"ground": "flat", "walker": "optimizer", "shoved": false, "walks": 12, "falls": 0},
+  {"ground": "flat", "walker": "optimizer", "shoved": true, "walks": 12, "falls": 2},
+  {"ground": "flat", "walker": "taught", "shoved": false, "walks": 12, "falls": 0},
+  {"ground": "flat", "walker": "taught", "shoved": true, "walks": 12, "falls": 0},
+  {"ground": "flat", "walker": "alone", "shoved": false, "walks": 12, "falls": 0},
+  {"ground": "flat", "walker": "alone", "shoved": true, "walks": 12, "falls": 0},
+  {"ground": "stairs", "walker": "optimizer", "shoved": false, "walks": 12, "falls": 0},
+  {"ground": "stairs", "walker": "optimizer", "shoved": true, "walks": 12, "falls": 4},
+  {"ground": "stairs", "walker": "taught", "shoved": false, "walks": 12, "falls": 0},
+  {"ground": "stairs", "walker": "taught", "shoved": true, "walks": 12, "falls": 4},
+  {"ground": "stairs", "walker": "alone", "shoved": false, "walks": 12, "falls": 12},
+  {"ground": "stairs", "walker": "alone", "shoved": true, "walks": 12, "falls": 12},
+  {"ground": "ramps", "walker": "optimizer", "shoved": false, "walks": 12, "falls": 0},
+  {"ground": "ramps", "walker": "optimizer", "shoved": true, "walks": 12, "falls": 1},
+  {"ground": "ramps", "walker": "taught", "shoved": false, "walks": 12, "falls": 0},
+  {"ground": "ramps", "walker": "taught", "shoved": true, "walks": 12, "falls": 3},
+  {"ground": "ramps", "walker": "alone", "shoved": false, "walks": 12, "falls": 12},
+  {"ground": "ramps", "walker": "alone", "shoved": true, "walks": 12, "falls": 12}
+]

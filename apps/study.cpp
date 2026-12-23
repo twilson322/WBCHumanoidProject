@@ -340,6 +340,56 @@ std::string stairPushes(const mjModel* model) {
   return runCourses(model, courses, 2 * kRuns);
 }
 
+// The courses of the project page, walked by the optimizer, by the network that learned from it and
+// by the network that learned alone.
+std::string courses(const mjModel* model) {
+  constexpr int kWalks = 12;
+  constexpr double kShove = 15, kBetweenShoves = 4.3;  // Ns, s
+  const Policy alone = Policy::load("policy/walk.bin");
+  const char* const grounds[] = {"flat", "stairs", "ramps"};
+  const char* const walkers[] = {"optimizer", "taught", "alone"};
+  std::vector<std::string> rows;
+  for (const std::string ground : grounds) {
+    Terrain terrain;
+    double at = 2.2;
+    for (int repeat = 0; ground != "flat" && repeat < 5; ++repeat) {
+      terrain.then(ground == "stairs" ? Terrain::stairs(at, kStandardRise, kTread, 5, 1.2)
+                                      : Terrain::ramp(at, 0.21, 2.6, 1.2));
+      at = terrain.end() + 1.6;
+    }
+    char error[500];
+    mjModel* world = loadWorld("model/apollo.xml", terrain, {0}, error, sizeof error);
+    for (const std::string name : walkers) {
+      for (const bool shoved : {false, true}) {
+        std::atomic<int> falls{0};
+        inParallel(kWalks, [&](int walk) {
+          Scenario s;
+          s.world = world;
+          s.plant.terrain = terrain;
+          s.plant.seed = walk + 1;
+          s.command.forward = ground == "flat" ? 0.6 : 0.4;
+          s.duration = 40;
+          s.keeps_to_middle = ground != "flat";
+          s.network = name == "taught" ? "policy/whole_body.bin" : nullptr;
+          s.policy = name == "alone" ? &alone : nullptr;
+          for (double start = 5 + 0.13 * walk; shoved && start < s.duration;
+               start += kBetweenShoves) {
+            const double angle = 2.4 * walk + start;
+            const Vector3d way(std::cos(angle), std::sin(angle), 0);
+            s.pushes.push_back({start, kPushSeconds, kShove / kPushSeconds * way});
+          }
+          falls += runScenario(model, s).fell;
+        });
+        rows.push_back("{\"ground\": \"" + ground + "\", \"walker\": \"" + name +
+                       "\", \"shoved\": " + (shoved ? "true" : "false") + ", \"walks\": " +
+                       std::to_string(kWalks) + ", \"falls\": " + std::to_string(falls) + "}");
+      }
+    }
+    mj_deleteModel(world);
+  }
+  return join(rows);
+}
+
 // How long each part of the control tick takes, on one core with nothing else running.
 std::string timing(const mjModel* model) {
   Scenario scenario = blank();
@@ -375,10 +425,12 @@ std::string timing(const mjModel* model) {
 
 int main(int argc, char** argv) {
   const std::pair<const char*, std::string (*)(const mjModel*)> studies[] = {
-      {"speeds", speeds},           {"pushes", pushes},        {"faults", faults},
-      {"randomized", randomized},   {"knee_trace", kneeTrace}, {"timing", timing},
-      {"stairs", stairs},           {"slopes", slopes},        {"boxes", boxes},
-      {"stair_pushes", stairPushes}};
+      {"speeds", speeds},        {"pushes", pushes},
+      {"faults", faults},        {"randomized", randomized},
+      {"knee_trace", kneeTrace}, {"timing", timing},
+      {"stairs", stairs},        {"slopes", slopes},
+      {"boxes", boxes},          {"stair_pushes", stairPushes},
+      {"courses", courses}};
   char error[500];
   mjModel* model = mj_loadXML("model/apollo.xml", nullptr, error, sizeof error);
   if (!model) {
@@ -406,7 +458,7 @@ int main(int argc, char** argv) {
   if (!ran) {
     std::fprintf(stderr,
                  "studies: speeds pushes faults randomized knee_trace timing stairs slopes boxes "
-                 "stair_pushes, and the first four and timing with learned_ in front\n");
+                 "stair_pushes courses, and the first four and timing with learned_ in front\n");
   }
   mj_deleteModel(model);
   return ran ? 0 : 1;

@@ -8,6 +8,7 @@
 #include <numeric>
 #include <thread>
 
+#include "humanoid/adam.hpp"
 #include "humanoid/learned_walker.hpp"
 
 using namespace humanoid;
@@ -255,32 +256,6 @@ void inParallel(int count, const std::function<void(int)>& job) {
   }
 }
 
-struct Adam {
-  std::vector<Network::Layer> first, second;
-  explicit Adam(const Network& network) : first(network.zeros()), second(network.zeros()) {}
-  void apply(Network& network, const std::vector<Network::Layer>& gradient, float rate, int step) {
-    const float first_bias = 1 - std::pow(0.9f, float(step));
-    const float second_bias = 1 - std::pow(0.999f, float(step));
-    const auto move = [&](auto& value, auto& momentum, auto& power, const auto& slope) {
-      momentum = 0.9f * momentum + 0.1f * slope;
-      power = 0.999f * power + 0.001f * slope.cwiseAbs2();
-      value.array() -=
-          rate * (momentum.array() / first_bias) / ((power.array() / second_bias).sqrt() + 1e-5f);
-    };
-    for (size_t i = 0; i < gradient.size(); ++i) {
-      move(network.layers()[i].weight, first[i].weight, second[i].weight, gradient[i].weight);
-      move(network.layers()[i].bias, first[i].bias, second[i].bias, gradient[i].bias);
-    }
-  }
-};
-
-void add(std::vector<Network::Layer>& sum, const std::vector<Network::Layer>& part) {
-  for (size_t i = 0; i < sum.size(); ++i) {
-    sum[i].weight += part[i].weight;
-    sum[i].bias += part[i].bias;
-  }
-}
-
 void limitNorm(std::vector<Network::Layer>& gradient, float limit) {
   float square = 0;
   for (const auto& layer : gradient) {
@@ -497,16 +472,15 @@ class Trainer {
     });
     Share& total = shares[0];
     for (int worker = 1; worker < workers; ++worker) {
-      add(total.actor, shares[worker].actor);
-      add(total.critic, shares[worker].critic);
+      addTo(total.actor, shares[worker].actor);
+      addTo(total.critic, shares[worker].critic);
       total.log_deviation += shares[worker].log_deviation;
       total.divergence += shares[worker].divergence;
     }
-    ++updates_;
     limitNorm(total.actor, 1);
     limitNorm(total.critic, 1);
-    actor_adam_.apply(policy_.network, total.actor, rate_, updates_);
-    critic_adam_.apply(critic_, total.critic, std::max(rate_, 3e-4f), updates_);
+    actor_adam_.apply(policy_.network, total.actor, rate_);
+    critic_adam_.apply(critic_, total.critic, std::max(rate_, 3e-4f));
     updateDeviation(total.log_deviation);
     return total.divergence;
   }
@@ -603,7 +577,6 @@ class Trainer {
   Experience experience_;
   MatrixXf actor_input_, critic_input_;
   float rate_ = 5e-4f;
-  int updates_ = 0;
   double episodes_ = 0, falls_ = 0, reward_sum_ = 0;
 };
 }  // namespace

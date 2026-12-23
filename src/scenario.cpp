@@ -15,6 +15,15 @@ double supervisedSpeedScale(const std::vector<ActuatorFault>& faults) {
   return scale;
 }
 
+VelocityCommand keepToMiddle(const VelocityCommand& wanted, const RobotState& state,
+                             const Vector3d& map_offset) {
+  constexpr double kMaxTurn = 0.3;  // rad/s
+  const double yaw =
+      yawOf(Eigen::Quaterniond(state.q[3], state.q[4], state.q[5], state.q[6]).toRotationMatrix());
+  const double sideways = state.q[1] - map_offset.y();
+  return {wanted.forward, 0, std::clamp(-1.2 * yaw - 0.5 * sideways, -kMaxTurn, kMaxTurn)};
+}
+
 const Vector3d& MapTracker::update(double dt, const Vector3d& drift) {
   constexpr double kFixPeriod = 0.1;
   constexpr double kBlend = 0.3;
@@ -58,6 +67,11 @@ Outcome runScenario(const mjModel* model, const Scenario& scenario,
   StateEstimator estimator(model);
   FaultMonitor monitor(controller.robot());
   controller.setTerrain(scenario.plant.terrain);
+  if (scenario.network) {
+    auto network = std::make_unique<WholeBodyNetwork>(controller.robot());
+    network->load(scenario.network);
+    controller.useNetwork(std::move(network));
+  }
   if (scenario.holds_box) {
     controller.holdBox();
     monitor.ignoreArms(controller.robot());
@@ -83,6 +97,7 @@ Outcome runScenario(const mjModel* model, const Scenario& scenario,
   double tilt_square = 0;
   int ticks = 0;
   MapTracker map(scenario.map_error, scenario.plant.seed);
+  Vector3d map_offset = Vector3d::Zero();
   LoadScale scale;
   bool against_riser = false;
   std::vector<double> tick_times;
@@ -111,7 +126,8 @@ Outcome runScenario(const mjModel* model, const Scenario& scenario,
         scenario.use_estimator ? estimator.update(kControlPeriod, reading) : truth;
     const auto estimated = Clock::now();
     if (!scenario.plant.terrain.level() && scenario.use_estimator) {
-      controller.setMapOffset(map.update(kControlPeriod, state.q.head<3>() - truth.q.head<3>()));
+      map_offset = map.update(kControlPeriod, state.q.head<3>() - truth.q.head<3>());
+      controller.setMapOffset(map_offset);
     }
     if (scenario.holds_box && scenario.weighs_box &&
         scale.update(kControlPeriod, t < scenario.walk_from, controller.robot(), state)) {
@@ -122,12 +138,15 @@ Outcome runScenario(const mjModel* model, const Scenario& scenario,
     speed_scale += std::clamp(target_scale - speed_scale, -kControlPeriod, kControlPeriod);
     const double ramp = speed_scale * std::clamp((t - scenario.walk_from) / kRamp, 0.0, 1.0);
     controller.setWalking(t >= scenario.walk_from && t < scenario.walk_until);
-    controller.setCommand({ramp * scenario.command.forward, ramp * scenario.command.sideways,
-                           ramp * scenario.command.turn});
+    VelocityCommand command = {ramp * scenario.command.forward, ramp * scenario.command.sideways,
+                               ramp * scenario.command.turn};
+    if (scenario.keeps_to_middle) {
+      command = keepToMiddle(command, state, map_offset);
+    }
+    controller.setCommand(command);
     const VectorXd previous_torque = torque;
     if (learned) {
-      learned->setCommand({ramp * scenario.command.forward, ramp * scenario.command.sideways,
-                           ramp * scenario.command.turn});
+      learned->setCommand(command);
       torque = learned->update(kControlPeriod, state, *scenario.policy);
     } else {
       torque = controller.update(kControlPeriod, state);

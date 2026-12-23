@@ -28,8 +28,9 @@ struct Scenario {
   const mjModel* world =
       nullptr;  // what the plant simulates, when it holds more than the robot alone
   bool holds_box = false;
-  bool weighs_box = true;   // false leaves the robot unaware of what it carries
-  double map_error = 0.01;  // m, standard deviation of each fix on where the stairs are
+  bool keeps_to_middle = false;  // steers along the middle of stairs and ramps
+  bool weighs_box = true;        // false leaves the robot unaware of what it carries
+  double map_error = 0.01;       // m, standard deviation of each fix on where the stairs are
 
   GaitParameters gait;
   WholeBodyWeights weights;
@@ -37,6 +38,7 @@ struct Scenario {
   bool respond_to_faults = true;
   const Policy* policy =
       nullptr;  // walks with this learned policy instead of the model-based controller
+  const char* network = nullptr;  // file of the network that replaces the optimizer
 };
 
 struct Outcome {
@@ -66,6 +68,10 @@ struct Snapshot {
 };
 
 constexpr double kControlPeriod = 0.001;
+
+// Stairs and ramps are 3 m wide, so the robot turns itself back toward the middle.
+VelocityCommand keepToMiddle(const VelocityCommand& wanted, const RobotState& state,
+                             const Vector3d& map_offset);
 
 // Stands in for a camera: ten times a second it reads where the map sits in the robot's drifting
 // position estimate, with a random error, and smooths those readings.

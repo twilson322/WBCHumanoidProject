@@ -1,1 +1,1 @@
-{"mean": 0.0740001, "slow": 0.232649, "worst": 0.367205, "estimator": 0.0078211, "dynamics": 0.00996906, "planning_and_solving": 0.0542783, "monitor": 0.00193167}
+{"mean": 0.0718265, "slow": 0.175792, "worst": 0.350317, "estimator": 0.00763822, "dynamics": 0.0111109, "planning_and_solving": 0.0510337, "monitor": 0.00204369}

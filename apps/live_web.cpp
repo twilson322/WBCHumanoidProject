@@ -16,7 +16,7 @@ struct Live {
   std::unique_ptr<WalkingController> controller;
   std::unique_ptr<StateEstimator> estimator;
   std::unique_ptr<FaultMonitor> monitor;
-  std::unique_ptr<LearnedWalker> learned;
+  bool learned = false;
   LoadScale scale;
   MapTracker map{0.01, 1};
   Terrain terrain;
@@ -25,7 +25,12 @@ struct Live {
   VelocityCommand command, applied;
   Vector3d push = Vector3d::Zero();
   double push_until = 0, speed_scale = 1;
-  double fell_at = -1;  // s, negative while upright
+  double fell_at = -1;     // s, negative while upright
+  double stood_up_at = 0;  // s
+  VectorXd lying, standing;
+  int falls = 0;
+  int earlier_steps = 0;  // before the last fall
+  unsigned seed = 1;
   bool respond = true, walking = true, holds_box = false;
   Vector3d map_offset = Vector3d::Zero();
 };
@@ -33,14 +38,14 @@ struct Live {
 mjModel* model = nullptr;  // the robot as published, which is all the controller knows
 mjModel* world = nullptr;  // what is simulated: the robot, the ground and the box
 std::string robot_file;
-Policy policy;
 std::vector<int> world_body;  // where each of the robot's bodies sits in the world's list
 int box_geom[2] = {-1, -1};
 std::vector<float> strips;
 Live live;
 std::vector<float> body_poses;
 float telemetry[64];
-constexpr double kCollapseSeconds = 2;
+constexpr double kCollapseSeconds = 1.0, kLiftSeconds = 1.2;
+constexpr const char* kNetworkFile = "/whole_body.bin";
 constexpr double kBoxStanding = 1.5;  // s to weigh the box before walking
 
 Terrain courseOf(int ground) {
@@ -56,15 +61,75 @@ Terrain courseOf(int ground) {
   return course;
 }
 
-// On stairs and ramps the robot has to stay on a path 3 m wide, so it steers itself back to the
-// middle.
-VelocityCommand steer(const VelocityCommand& wanted, const RobotState& state) {
-  if (live.terrain.level())
-    return wanted;
-  const double yaw = std::atan2(2 * (state.q[3] * state.q[6] + state.q[4] * state.q[5]),
-                                1 - 2 * (state.q[5] * state.q[5] + state.q[6] * state.q[6]));
-  const double sideways = state.q[1] - live.map_offset.y();
-  return {wanted.forward, 0, std::clamp(-1.2 * yaw - 0.5 * sideways, -0.3, 0.3)};
+// Starts the robot's own software from nothing, as when its power comes on.
+void switchOn() {
+  live.controller = std::make_unique<WalkingController>(model, GaitParameters{});
+  live.estimator = std::make_unique<StateEstimator>(model);
+  live.monitor = std::make_unique<FaultMonitor>(live.controller->robot());
+  live.controller->setTerrain(live.terrain);
+  live.map = MapTracker(0.01, live.seed);
+  live.scale = {};
+  live.applied = {};
+  live.speed_scale = 1;
+  live.torque.setZero(model->nu);
+  if (live.holds_box) {
+    live.controller->holdBox();
+    live.monitor->ignoreArms(live.controller->robot());
+  }
+  if (live.learned) {
+    auto network = std::make_unique<WholeBodyNetwork>(live.controller->robot());
+    network->load(kNetworkFile);
+    live.controller->useNetwork(std::move(network));
+  }
+}
+
+// Standing up again near the place where it fell, on level ground and in the middle of the path.
+VectorXd standingAgain(const VectorXd& lying) {
+  constexpr double kRoom = 0.4;  // m of level ground to each side
+  VectorXd q = live.standing;
+  q.head<2>() = lying.head<2>();
+  if (live.terrain.level()) {
+    const Eigen::Quaterniond base(lying[3], lying[4], lying[5], lying[6]);
+    const Eigen::Quaterniond turned(
+        Eigen::AngleAxisd(yawOf(base.toRotationMatrix()), Vector3d::UnitZ()));
+    q.segment<4>(3) << turned.w(), turned.x(), turned.y(), turned.z();
+  } else {
+    q[0] = live.terrain.nearestFlatSpot(lying[0], kRoom, true);
+    q[1] = 0;
+    q[2] += live.terrain.height(q[0]);
+  }
+  return q;
+}
+
+// After a fall the motors let go, then the robot is set back on its feet.
+void recover(double since_fall) {
+  if (since_fall < kCollapseSeconds) {
+    live.torque *= 0.99;
+    live.plant->push(Vector3d::Zero());
+    for (int i = 0; i < 2; ++i)
+      live.plant->step(live.torque);
+    live.lying = live.plant->truth().q;
+    return;
+  }
+  const double share = std::min(1.0, (since_fall - kCollapseSeconds) / kLiftSeconds);
+  const double eased = share * share * (3 - 2 * share);
+  const VectorXd target = standingAgain(live.lying);
+  VectorXd q = live.lying + eased * (target - live.lying);
+  const auto turnOf = [](const VectorXd& pose) {
+    return Eigen::Quaterniond(pose[3], pose[4], pose[5], pose[6]);
+  };
+  const Eigen::Quaterniond turn = turnOf(live.lying).slerp(eased, turnOf(target));
+  q.segment<4>(3) << turn.w(), turn.x(), turn.y(), turn.z();
+  for (int i = 0; i < 2; ++i)
+    live.plant->carry(q);
+  if (share < 1)
+    return;
+  live.earlier_steps += live.controller->planner().stepsTaken();
+  switchOn();
+  live.estimator->initialize(q);
+  live.fell_at = -1;
+  live.stood_up_at = live.plant->time();
+  live.push_until = 0;
 }
 
 void writeTelemetry(const RobotState& truth) {
@@ -86,9 +151,7 @@ void writeTelemetry(const RobotState& truth) {
   const auto put = [&](double value) { *out++ = float(value); };
   put(live.plant->time());
   put(live.fell_at >= 0);
-  constexpr double kInTheAir = 40;  // N, below which a foot counts as swinging
-  const int airborne = truth.foot_load[0] < kInTheAir ? 0 : truth.foot_load[1] < kInTheAir ? 1 : -1;
-  put(live.learned ? airborne : plan.swinging ? plan.swing : -1);
+  put(plan.swinging ? plan.swing : -1);
   put(plan.foothold.position.x() + drift.x());
   put(plan.foothold.position.y() + drift.y());
   put(plan.foothold.yaw);
@@ -100,7 +163,7 @@ void writeTelemetry(const RobotState& truth) {
   put(truth.foot_load[1]);
   put(truth.v.head<2>().norm());
   put(live.applied.forward);
-  put(live.learned ? live.learned->stepsTaken() : live.controller->planner().stepsTaken());
+  put(live.earlier_steps + live.controller->planner().stepsTaken());
   put(live.learned ? 0 : live.controller->solution().iterations);
   put(live.monitor->faults().size());
   for (int i = 0; i < 4; ++i) {
@@ -124,6 +187,7 @@ void writeTelemetry(const RobotState& truth) {
                                  data->geom_xpos[3 * box_geom[1] + axis]));
   for (int i = 0; i < 4; ++i)
     put(box_geom[0] < 0 ? 0 : data->xquat[4 * world->geom_bodyid[box_geom[0]] + i]);
+  put(live.falls);
 }
 }  // namespace
 
@@ -132,21 +196,13 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE int live_load(const char* path) {
   char error[500];
   model = mj_loadXML(path, nullptr, error, sizeof error);
-  if (!model)
-    return std::fprintf(stderr, "%s\n", error);
-  0;
+  if (!model) {
+    std::fprintf(stderr, "%s\n", error);
+    return 0;
+  }
   robot_file = path;
   body_poses.resize(7 * model->nbody);
   return model->nbody;
-}
-
-EMSCRIPTEN_KEEPALIVE int live_load_policy(const char* path) {
-  try {
-    policy = Policy::load(path);
-    return 1;
-  } catch (const std::exception& error) {
-    return std::fprintf(stderr, "%s\n", error.what()), 0;
-  }
 }
 
 EMSCRIPTEN_KEEPALIVE const float* live_strips() {
@@ -185,22 +241,15 @@ EMSCRIPTEN_KEEPALIVE void live_reset(double payload, double floor_friction, int 
   options.floor_friction = floor_friction;
   options.seed = unsigned(seed);
   live.plant = std::make_unique<Plant>(world, options);
-  live.controller = std::make_unique<WalkingController>(model, GaitParameters{});
-  live.estimator = std::make_unique<StateEstimator>(model);
-  live.monitor = std::make_unique<FaultMonitor>(live.controller->robot());
-  live.controller->setTerrain(live.terrain);
-  live.map = MapTracker(0.01, unsigned(seed));
   live.holds_box = box > 0;
-  if (live.holds_box) {
-    live.controller->holdBox();
-    live.monitor->ignoreArms(live.controller->robot());
-  }
-  if (learned)
-    live.learned = std::make_unique<LearnedWalker>(live.controller->robot(), policy.reference);
-  live.plant->place(live.learned     ? live.learned->startingPose()
-                    : live.holds_box ? WalkingController::carryingPose(live.controller->robot())
-                                     : WalkingController::standingPose(live.controller->robot()));
-  live.estimator->initialize(live.plant->truth().q);
+  live.learned = learned;
+  live.seed = unsigned(seed);
+  switchOn();
+  const RobotModel& robot = live.controller->robot();
+  live.plant->place(live.holds_box ? WalkingController::carryingPose(robot)
+                                   : WalkingController::standingPose(robot));
+  live.standing = live.plant->truth().q;
+  live.estimator->initialize(live.standing);
   live.torque.setZero(model->nu);
 }
 
@@ -240,24 +289,21 @@ EMSCRIPTEN_KEEPALIVE void live_step(int ticks) {
   };
   for (int tick = 0; tick < ticks; ++tick) {
     const double t = live.plant->time();
-    if (live.fell_at >= 0 || live.plant->fallen()) {
-      // The motors let go, so the robot folds up on the floor.
-      if (live.fell_at < 0)
-        live.fell_at = t;
-      if (t - live.fell_at > kCollapseSeconds)
-        break;
-      live.torque *= 0.99;
-      live.plant->push(Vector3d::Zero());
-      for (int i = 0; i < 2; ++i)
-        live.plant->step(live.torque);
+    if (live.fell_at < 0 && live.plant->fallen()) {
+      live.fell_at = t;
+      ++live.falls;
+    }
+    if (live.fell_at >= 0) {
+      recover(t - live.fell_at);
       continue;
     }
+    const double awake = t - live.stood_up_at;
     if (t >= live.push_until)
       live.push.setZero();
     live.plant->push(live.push);
     const SensorReading reading = live.plant->sense();
     const RobotState& state = live.estimator->update(kControlPeriod, reading);
-    const bool weighing = live.holds_box && t < kBoxStanding;
+    const bool weighing = live.holds_box && awake < kBoxStanding;
     if (!live.terrain.level())
       live.controller->setMapOffset(
           live.map_offset =
@@ -268,17 +314,11 @@ EMSCRIPTEN_KEEPALIVE void live_step(int ticks) {
     approach(live.applied.forward, live.speed_scale * live.command.forward, kAcceleration);
     approach(live.applied.sideways, live.speed_scale * live.command.sideways, kAcceleration);
     approach(live.applied.turn, live.speed_scale * live.command.turn, 0.6);
-    const VelocityCommand command = steer(live.applied, state);
-    live.controller->setWalking(live.walking && t > 0.5 && !weighing);
+    const VelocityCommand command =
+        live.terrain.level() ? live.applied : keepToMiddle(live.applied, state, live.map_offset);
+    live.controller->setWalking(live.walking && awake > 0.5 && !weighing);
     live.controller->setCommand(command);
     const VectorXd previous_torque = live.torque;
-    if (live.learned) {
-      live.learned->setCommand(command);
-      live.torque = live.learned->update(kControlPeriod, state, policy);
-      for (int i = 0; i < 2; ++i)
-        live.plant->step(live.torque);
-      continue;
-    }
     live.torque = live.controller->update(kControlPeriod, state);
     if (!weighing)
       live.monitor->update(kControlPeriod, t, live.controller->robot(), state.v, previous_torque,

@@ -50,8 +50,8 @@
    "text": "The robot compares how it moved with how it should have moved. If a joint does less than it was told, that motor must be weak. The robot then slows down and spares it."
   },
   {
-   "heading": "Learning to Walk Alone",
-   "text": "The second controller was never told how to walk. A neural network tried for {trainingHours} hours and {trainingSteps} million steps, and got points for staying up and moving at the right speed. This is called reinforcement learning."
+   "heading": "Two Ways to Learn",
+   "text": "I also trained two neural networks. The first learned alone for {trainingHours} hours, with points for staying up and keeping its speed. The second had a teacher. While it walked over stairs and ramps, my program showed it at every moment what it would have done."
   }
  ],
  "loopIntro": "These four things happen every millisecond, in this order. Together they take {tickMean} ms on average, so the computer is idle most of the time.",
@@ -121,10 +121,18 @@
   },
   {
    "kind": "rivals",
-   "heading": "My Program against the One That Learned",
+   "heading": "My Program against the One That Learned Alone",
    "text": [
     "Both got the same robot and the same tests. On flat ground the learned one falls less, in {rivalFalls} of {walks} walks against {ownFalls}. My program takes harder shoves from the front and back.",
-    "The learned one cannot climb stairs, because it never practiced them. It also cannot say which motor is broken."
+    "This network cannot climb stairs, because it never practiced them. It also cannot say which motor is broken."
+   ]
+  },
+  {
+   "kind": "courses",
+   "heading": "A Good Teacher Helps",
+   "text": [
+    "The second network learned from my program and walks {calmWalks} courses of flat ground, stairs and ramps without a fall. It replaces the slowest part of the program, the search for the motor forces.",
+    "In the shoved walks the robot gets a shove of 15 N·s about every four seconds, for 40 seconds. The taught network falls in {taughtShoved} of {calmWalks}, my program in {ownShoved}."
    ]
   },
   {
@@ -167,7 +175,7 @@
    "fix": "I made slowness cost more points. It is now off by {rivalSpeedError} cm/s."
   }
  ],
- "testIntro": "21 automated checks run in under a minute. These are the main ones.",
+ "testIntro": "22 automated checks run in under a minute. These are the main ones.",
  "tests": [
   "The motor forces it chooses obey the laws of motion.",
   "Its feet never push sideways harder than friction allows.",
@@ -176,7 +184,7 @@
   "A healthy robot raises no alarm, and a weak knee is found.",
   "Every step on the stairs lands on one stair.",
   "It carries a 10 kg box over the stairs.",
-  "The learned controller keeps walking after a shove.",
+  "Both learned controllers keep walking, one through a shove and one over the stairs.",
   "The same start always gives the same walk."
  ],
  "notes": [
@@ -190,12 +198,12 @@
   },
   {
    "heading": "The Robot Above",
-   "text": "It runs the same C++ program as the studies, in your browser. On a slow device it moves in slow motion."
+   "text": "It runs the same C++ program as the studies, in your browser. Learned uses the network that had a teacher. My step planner still tells it where to put its feet. After a fall, the page sets the robot back on its feet, because it cannot stand up by itself."
   },
   {
    "heading": "References",
-   "text": "Englsberger, Ott and Albu-Schäffer (2015), on the balance point. Khadiv and others (2020), on step timing. Bloesch and others (2012), on sensing. De Luca and others (2006), on finding faults. Schulman and others (2017) and Peng and others (2018), on learning."
+   "text": "Englsberger, Ott and Albu-Schäffer (2015), on the balance point. Khadiv and others (2020), on step timing. Bloesch and others (2012), on sensing. Ross and others (2011), on learning from a teacher. De Luca and others (2006), on finding faults. Schulman and others (2017) and Peng and others (2018), on learning."
   }
  ],
- "run": "# Needs CMake, a C++17 compiler, Eigen and MuJoCo 3.3.2\ncmake -B build -DMUJOCO_ROOT=<mujoco folder>\ncmake --build build -j\n./build/test_controller\n\n# One walk, with a shove and a failing knee\n./build/walk --speed 0.6 --push-y 300 --weak l_knee_fe 0.3\n\n# Up a staircase with a 10 kg box, then the learned policy on the flat\n./build/walk --speed 0.5 --stairs 0.17 0.29 --box 10 --seconds 15\n./build/walk --speed 0.5 --policy policy/walk.bin\n\n# The studies, about two hours in all on two cores\n./build/study\n\n# Train a policy for two hours\n./build/train 2\npython3 tools/export_web_data.py <site page folder> <site projects.json>"
+ "run": "# Needs CMake, a C++17 compiler, Eigen and MuJoCo 3.3.2\ncmake -B build -DMUJOCO_ROOT=<mujoco folder>\ncmake --build build -j\n./build/test_controller\n\n# One walk, with a shove and a failing knee\n./build/walk --speed 0.6 --push-y 300 --weak l_knee_fe 0.3\n\n# Up a staircase with a 10 kg box, then the learned policy on the flat\n./build/walk --speed 0.5 --stairs 0.17 0.29 --box 10 --seconds 15\n./build/walk --speed 0.5 --policy policy/walk.bin\n\n# Up the stairs with the network that had a teacher\n./build/walk --speed 0.5 --stairs 0.17 0.29 --seconds 15 --network policy/whole_body.bin\n\n# The studies, about two hours in all on two cores\n./build/study\n\n# Train each network for two hours\n./build/train 2\n./build/imitate 2\npython3 tools/export_web_data.py <site page folder> <site projects.json>"
 }

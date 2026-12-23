@@ -22,8 +22,9 @@ class Terrain {
   double height(double x) const;
   Matrix3d tilt(double x) const;  // rotation that lays a level sole on the ground at x
   double highestBetween(double a, double b) const;
-  // The nearest x at which a sole reaching `half_length` to each side rests on one strip.
-  double nearestFlatSpot(double x, double half_length) const;
+  // The nearest x at which a sole reaching `half_length` to each side rests on one strip, or only
+  // on one without a slope.
+  double nearestFlatSpot(double x, double half_length, bool level_only = false) const;
 
   const std::vector<Strip>& strips() const { return strips_; }
   bool level() const { return strips_.empty(); }
