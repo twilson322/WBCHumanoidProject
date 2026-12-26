@@ -1,7 +1,7 @@
 {
-  "summary": "A simulated full-size humanoid robot that walks at {topSpeed} m/s, catches itself when shoved and carries a {box} kg box up the stairs.",
+  "summary": "A simulated full-size humanoid robot that walks at {topSpeed} m/s, recovers from shoves and carries a {box} kg box up stairs, using a controller written in C++.",
   "coverAlt": "A white humanoid robot mid-stride on a claret stage, leaving butter-yellow footprints",
-  "dek": "This robot walks live in your browser. My C++ program decides what all of its motors do, a thousand times a second. It knows only what its sensors tell it. Shove it, weaken a motor, hand it a box or send it up the stairs.",
+  "dek": "This robot walks live in your browser. My C++ controller sets the torque of every motor a thousand times a second, using only the robot's own sensors. Shove it, weaken a motor, hand it a box or send it up the stairs.",
   "figures": [
     {
       "value": "{topSpeedExact} m/s",
@@ -9,11 +9,11 @@
     },
     {
       "value": "{typicalPush} N·s",
-      "label": "typical shove it recovers from, from {directions} directions. It is enough to change its speed by {pushSpeed} m/s"
+      "label": "typical shove it recovers from, over {directions} directions. It is enough to change its speed by {pushSpeed} m/s"
     },
     {
       "value": "{findDelay} ms",
-      "label": "typical time to work out which leg motor has become weak"
+      "label": "typical time to detect which leg motor has become weak"
     },
     {
       "value": "{sureRise} cm",
@@ -22,51 +22,51 @@
   ],
   "story": [
     {
-      "heading": "Walking Is Controlled Falling",
-      "text": "With every step, a robot tips forward and catches itself with the next foot. It can only push on the floor, never pull, and only where its feet are. If a foot lands in the wrong place, it falls."
+      "heading": "Why Walking Is Hard",
+      "text": "With every step, a robot tips forward and has to catch itself with the next foot. It can only push on the floor, never pull, and only where its feet are. If a foot lands in the wrong place, it falls."
     },
     {
       "heading": "The Robot",
       "text": "I used the published model of Apollo, a full-size humanoid by Apptronik. It has the right weight, size and motor strength for each joint. Everything here happens in a physics simulation."
     },
     {
-      "heading": "Knowing Where It Is",
-      "text": "No sensor tells the robot how fast it moves. It works that out from the angles of its joints and a motion sensor like the one in a phone. The trick is that a foot that carries weight does not move."
+      "heading": "Estimating Its Own Motion",
+      "text": "No sensor measures the robot's speed directly. The controller estimates it from the joint angles and a motion sensor like the one in a phone, using the fact that a foot that carries weight does not move. This is called state estimation."
     },
     {
-      "heading": "Where to Step Next",
-      "text": "There is always one spot on the floor where a foot would bring the robot to a stop. I call it the balance point. The robot keeps track of it and chooses where and when to put down its next foot."
+      "heading": "Choosing the Next Step",
+      "text": "There is always one spot on the floor where a foot would bring the robot to a stop. In robotics it is called the capture point. The controller tracks it and chooses where and when to put down the next foot."
     },
     {
-      "heading": "Moving All the Motors",
-      "text": "A thousand times a second, the program looks for the motor forces that do everything at once. Stay upright, swing the leg, keep the chest up. It never asks a motor for more than it can give."
+      "heading": "Controlling All the Motors",
+      "text": "A thousand times a second, the controller calculates the motor torques that do several things at once. They keep the robot upright, swing the leg and hold the chest up, without asking a motor for more than it can give. This is called whole-body control."
     },
     {
       "heading": "Carrying a Box",
-      "text": "When the robot takes a box, it first weighs it with its feet, like standing on a scale. Then it counts the box as part of its own body."
+      "text": "When the robot takes a box, it first measures the extra weight through its feet, like standing on a scale. Then it adds the box to its own model."
     },
     {
       "heading": "Weak Motors",
-      "text": "The robot compares how it moved with how it should have moved. If a joint does less than it was told, that motor must be weak. The robot then slows down and spares it."
+      "text": "The controller compares how the robot moved with how it should have moved. If a joint does less than it was told, that motor must be weak. The robot then slows down and puts less load on it."
     },
     {
-      "heading": "Two Ways to Learn",
-      "text": "I also trained two neural networks. The first learned alone for {trainingHours} hours, with points for staying up and keeping its speed. The second had a teacher. While it walked over stairs and ramps, my program showed it at every moment what it would have done."
+      "heading": "Two Neural Networks for Comparison",
+      "text": "I also trained two neural networks. The first used reinforcement learning for {trainingHours} hours. The second learned to copy my controller while it walked over stairs and ramps."
     }
   ],
-  "loopIntro": "These four things happen every millisecond, in this order. Together they take {tickMean} ms on average, so the computer is idle most of the time.",
+  "loopIntro": "These four steps run every millisecond, in this order. Together they take {tickMean} ms on average, so the computer has plenty of time left.",
   "loop": [
     {
       "name": "Sense",
-      "text": "Work out where the body is and how fast it moves"
+      "text": "Estimate where the body is and how fast it moves"
     },
     {
       "name": "Model",
-      "text": "Calculate how heavy each part is and how it is moving"
+      "text": "Calculate the weight, inertia and motion of each part"
     },
     {
       "name": "Plan and Solve",
-      "text": "Choose the next step and the force of every motor"
+      "text": "Choose the next step and the torque of every motor"
     },
     {
       "name": "Watch",
@@ -76,16 +76,16 @@
   "results": [
     {
       "kind": "speed",
-      "heading": "It Walks as Fast as It Is Told",
+      "heading": "It Follows the Commanded Speed",
       "text": [
         "Each point is a 15-second walk. From {backward} m/s backward to {topSpeed} m/s forward, it keeps its speed to within {speedMiss} cm/s. At {tooFast} m/s it falls."
       ]
     },
     {
       "kind": "push",
-      "heading": "It Catches Itself",
+      "heading": "How Hard a Shove It Can Take",
       "text": [
-        "I shoved it from {directions} directions, harder and harder, until it fell. The further out the line, the harder the shove it takes. A typical limit is {typicalPush} N·s and the weakest is {worstPush} N·s.",
+        "I shoved it from {directions} directions, harder and harder, until it fell. The further out the line, the harder the shove it can take. A typical limit is {typicalPush} N·s and the weakest is {worstPush} N·s.",
         "It is weakest to the side. When it is pushed over the leg it stands on, the other leg is in the way."
       ]
     },
@@ -93,15 +93,15 @@
       "kind": "faults",
       "heading": "It Keeps Walking on a Weak Motor",
       "text": [
-        "I weakened one leg motor at a time and did not tell the robot. If it reacts to the fault, it stays up in {stayedOn} of {faultRuns} tries. If it ignores it, {stayedOff}.",
-        "It found the right motor in {judgedFound} of {judged} tries. The ankle's side motor works too gently to be judged, and the robot walks fine without it."
+        "I weakened one leg motor at a time without telling the controller. If it reacts to the fault, the robot stays up in {stayedOn} of {faultRuns} tries. If it ignores it, {stayedOff}.",
+        "It found the right motor in {judgedFound} of {judged} tries. The motor that tilts the ankle sideways carries too little load to be judged, and the robot walks fine without it."
       ]
     },
     {
       "kind": "trace",
-      "heading": "One Weak Knee, Up Close",
+      "heading": "One Weak Knee in Detail",
       "text": [
-        "At 6 s the left knee drops to 30% of its strength. The robot notices after {kneeDelay} ms and works out how much is left."
+        "At 6 s the left knee drops to 30% of its strength. The controller detects it after {kneeDelay} ms and estimates how much is left."
       ]
     },
     {
@@ -114,46 +114,46 @@
     },
     {
       "kind": "boxes",
-      "heading": "Weighing the Box Matters",
+      "heading": "Measuring the Box Matters",
       "text": [
-        "If the robot does not weigh the box, it falls over with {tooHeavyBlind} kg. If it does, it carries {heaviest} kg every time. At {tooHeavy} kg it tips forward before its first step."
+        "If the robot does not measure the box, it falls over with {tooHeavyBlind} kg. If it does, it carries {heaviest} kg every time. At {tooHeavy} kg it tips forward before its first step."
       ]
     },
     {
       "kind": "rivals",
-      "heading": "My Program against the One That Learned Alone",
+      "heading": "Compared With Reinforcement Learning",
       "text": [
-        "Both got the same robot and the same tests. On flat ground the learned one falls less, in {rivalFalls} of {walks} walks against {ownFalls}. My program takes harder shoves from the front and back.",
-        "This network cannot climb stairs, because it never practiced them. It also cannot say which motor is broken."
+        "Both controlled the same robot in the same tests. On flat ground the trained network falls less, in {rivalFalls} of {walks} walks against {ownFalls}. My controller takes harder shoves from the front and back.",
+        "The network cannot climb stairs, because it was never trained on them. It also cannot tell which motor is weak."
       ]
     },
     {
       "kind": "courses",
-      "heading": "A Good Teacher Helps",
+      "heading": "Training a Network to Copy the Controller",
       "text": [
-        "The second network learned from my program and walks {calmWalks} courses of flat ground, stairs and ramps without a fall. It replaces the slowest part of the program, the search for the motor forces.",
-        "In the shoved walks the robot gets a shove of 15 N·s about every four seconds, for 40 seconds. The taught network falls in {taughtShoved} of {calmWalks}, my program in {ownShoved}."
+        "The second network learned from my controller and walks {calmWalks} courses of flat ground, stairs and ramps without a fall. It replaces the slowest part of the controller, the calculation of the motor torques.",
+        "In the shoved walks the robot gets a shove of 15 N·s about every four seconds, for 40 seconds. The network falls in {taughtShoved} of {calmWalks}, my controller in {ownShoved}."
       ]
     },
     {
       "kind": "random",
-      "heading": "Everything at Once",
+      "heading": "All Disturbances at Once",
       "text": [
-        "For {walks} walks I changed everything at random. Its speed, a hidden weight on its chest, a slippery floor, noisy sensors and two shoves. It stayed up in {survivedWalks}."
+        "For {walks} walks I changed everything at random, including its speed, a hidden weight on its chest, a slippery floor, noisy sensors and two shoves. It stayed up in {survivedWalks}."
       ]
     }
   ],
   "log": [
     {
-      "title": "It Knew Where to Step but Not When",
+      "title": "It Could Not Change Its Step Timing",
       "symptom": "The first version fell after a {firstPush} N·s shove to the side.",
-      "cause": "It could change where its foot landed, but it always stepped at the same rhythm. That was too late.",
+      "cause": "It could change where its foot landed, but it always stepped at the same rhythm, which was too late.",
       "fix": "It can now step earlier as well. That doubled the shove it could take to {timedPush} N·s."
     },
     {
-      "title": "It Stepped on Air",
-      "symptom": "Sometimes it fell one step after a good save.",
-      "cause": "Swinging a foot quickly felt like touching the floor. The robot put its weight on a foot that was still {falseTouchdown} cm up.",
+      "title": "It Put Weight on a Foot in the Air",
+      "symptom": "Sometimes it fell one step after recovering from a shove.",
+      "cause": "A fast leg swing looked like ground contact to the sensors. The robot put its weight on a foot that was still {falseTouchdown} cm up.",
       "fix": "It now also checks that the foot is near the floor."
     },
     {
@@ -163,16 +163,16 @@
       "fix": "It now moves the foot forward first and then lowers its body. It went from 1 good walk in 12 to 12 in 12."
     },
     {
-      "title": "The Box Threw It into the Air",
+      "title": "The Box Was Attached in the Wrong Place",
       "symptom": "The first time I gave it a box, it hopped off the floor and fell.",
-      "cause": "I had attached the box one meter from its hands by mistake, and the arms fought against it with full strength.",
+      "cause": "I had attached the box one meter from its hands by mistake, and the arms pulled against it with full strength.",
       "fix": "I moved it to the right place. Boxes of up to {heaviest} kg then worked at once."
     },
     {
-      "title": "It Learned to Be Lazy",
-      "symptom": "Told to walk at 0.5 m/s, the learned controller walked at 0.42 m/s.",
-      "cause": "It lost almost no points for being slow, and slow was easier.",
-      "fix": "I made slowness cost more points. It is now off by {rivalSpeedError} cm/s."
+      "title": "The Network Walked Too Slowly",
+      "symptom": "Told to walk at 0.5 m/s, the trained network walked at 0.42 m/s.",
+      "cause": "The reward was almost as high for walking slowly, and slow was easier.",
+      "fix": "I raised the penalty for being slow. It is now off by {rivalSpeedError} cm/s."
     }
   ],
   "testIntro": "22 automated checks run in under a minute. These are the main ones.",
@@ -198,12 +198,12 @@
     },
     {
       "heading": "The Robot Above",
-      "text": "It runs the same C++ program as the studies, in your browser. Learned uses the network that had a teacher. My step planner still tells it where to put its feet. After a fall, the page sets the robot back on its feet, because it cannot stand up by itself."
+      "text": "It runs the same C++ controller as the studies, in your browser. Learned uses the network that copies my controller. My step planner still tells it where to put its feet. After a fall, the page puts the robot back on its feet, because it cannot stand up by itself."
     },
     {
       "heading": "References",
-      "text": "Englsberger, Ott and Albu-Schäffer (2015), on the balance point. Khadiv and others (2020), on step timing. Bloesch and others (2012), on sensing. Ross and others (2011), on learning from a teacher. De Luca and others (2006), on finding faults. Schulman and others (2017) and Peng and others (2018), on learning."
+      "text": "Englsberger, Ott and Albu-Schäffer (2015), on the capture point. Khadiv and others (2020), on step timing. Bloesch and others (2012), on state estimation. Ross and others (2011), on imitation learning. De Luca and others (2006), on fault detection. Schulman and others (2017) and Peng and others (2018), on reinforcement learning."
     }
   ],
-  "run": "# Needs CMake, a C++17 compiler, Eigen and MuJoCo 3.3.2\ncmake -B build -DMUJOCO_ROOT=<mujoco folder>\ncmake --build build -j\n./build/test_controller\n\n# One walk, with a shove and a failing knee\n./build/walk --speed 0.6 --push-y 300 --weak l_knee_fe 0.3\n\n# Up a staircase with a 10 kg box, then the learned policy on the flat\n./build/walk --speed 0.5 --stairs 0.17 0.29 --box 10 --seconds 15\n./build/walk --speed 0.5 --policy policy/walk.bin\n\n# Up the stairs with the network that had a teacher\n./build/walk --speed 0.5 --stairs 0.17 0.29 --seconds 15 --network policy/whole_body.bin\n\n# The studies, about two hours in all on two cores\n./build/study\n\n# Train each network for two hours\n./build/train 2\n./build/imitate 2\npython3 tools/export_web_data.py <site page folder> <site projects.json>"
+  "run": "# Needs CMake, a C++17 compiler, Eigen and MuJoCo 3.3.2\ncmake -B build -DMUJOCO_ROOT=<mujoco folder>\ncmake --build build -j\n./build/test_controller\n\n# One walk, with a shove and a failing knee\n./build/walk --speed 0.6 --push-y 300 --weak l_knee_fe 0.3\n\n# Up a staircase with a 10 kg box, then the learned policy on the flat\n./build/walk --speed 0.5 --stairs 0.17 0.29 --box 10 --seconds 15\n./build/walk --speed 0.5 --policy policy/walk.bin\n\n# Up the stairs with the network trained to copy the controller\n./build/walk --speed 0.5 --stairs 0.17 0.29 --seconds 15 --network policy/whole_body.bin\n\n# The studies, about two hours in all on two cores\n./build/study\n\n# Train each network for two hours\n./build/train 2\n./build/imitate 2\npython3 tools/export_web_data.py <site page folder> <site projects.json>"
 }

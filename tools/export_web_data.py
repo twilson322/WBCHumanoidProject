@@ -315,7 +315,7 @@ def rival_study(own, learned):
 
 def course_study(runs):
     """Falls on the page's courses, for the optimizer and for both networks."""
-    walkers = {"optimizer": "My program", "taught": "Learned from it", "alone": "Learned alone"}
+    walkers = {"optimizer": "My program", "taught": "Copying network", "alone": "RL network"}
     names = {
         ("flat", False): "Flat ground",
         ("flat", True): "Flat ground, shoved",
